@@ -58,12 +58,18 @@ def _ordered_symbols(cfg: Config, ledger: Ledger, quotes: dict) -> list[str]:
 # ----------------------------------------------------------------- commands
 
 
-def cmd_symbols(cfg: Config, ledger: Ledger, args) -> str:
+def _quote_symbols(cfg: Config, ledger: Ledger) -> list[str]:
+    """Holdings + core symbols + watchlist + benchmark, de-duplicated."""
     held = [p.symbol for p in ledger.positions if p.shares]
-    syms = []
+    syms: list[str] = []
     for s in held + cfg.symbols():
         if s not in syms:
             syms.append(s)
+    return syms
+
+
+def cmd_symbols(cfg: Config, ledger: Ledger, args) -> str:
+    syms = _quote_symbols(cfg, ledger)
     batches = [syms[i : i + 20] for i in range(0, len(syms), 20)]
     return "\n".join(",".join(b) for b in batches)
 
@@ -86,7 +92,7 @@ def cmd_table(cfg: Config, ledger: Ledger, args) -> str:
     out = [f"Prices as of {as_of}; slow data as of {slow_as_of or 'n/a'}", "",
            _table(["Symbol", "Price", "Day %", "PE", "Target", "Upside", "Buy/Hold/Sell"], rows), ""]
     out.append(f"Movers >= +/-{thr:g}%: " + (", ".join(f"{q.symbol} {q.day_pct:+.1f}%" for q in mv) or "none"))
-    missing = [s for s in cfg.symbols() if s not in slow]
+    missing = [s for s in _quote_symbols(cfg, ledger) if s not in slow]
     if slow_cache_is_stale(slow_as_of, date.today(), missing):
         out.append(f"\nSLOW CACHE STALE - refresh (missing: {', '.join(missing) or 'none'})")
     return "\n".join(out)
@@ -221,8 +227,12 @@ def cmd_validate(cfg: Config, ledger: Ledger, args) -> str:
             problems.append(f"cash_flows: bad type {f.type!r} on {f.date}")
         if f.type in ("withdrawal", "transfer_out") and f.amount > 0:
             problems.append(f"cash_flows: {f.type} on {f.date} should be negative")
+        if f.type in ("deposit", "transfer_in") and f.amount < 0:
+            problems.append(f"cash_flows: {f.type} on {f.date} should be positive")
     seen = set()
     for p in ledger.positions:
+        if p.shares < 0 or p.cost_basis < 0:
+            problems.append(f"positions: negative shares or cost for {p.account} {p.symbol}")
         key = (p.account, p.symbol)
         if key in seen:
             problems.append(f"positions: duplicate row {key}")

@@ -138,6 +138,21 @@ def test_plan_simulation_and_wash_warning(ctx):
     assert led.cash_for("main") == 1500.00
 
 
+def test_plan_flags_loss_sale_and_rebuy_in_same_plan(ctx):
+    cfg, led, quotes = ctx
+    # BBB cost 100/share in "small"; selling at 90 is a loss, then the plan buys it back
+    orders = [Order("small", "BBB", "sell", 2, 90), Order("small", "BBB", "buy", 1, 91)]
+    res = simulate(cfg, led, quotes, orders, date(2026, 1, 5))
+    assert any("sells BBB at a loss and buys it back" in w for w in res.warnings)
+
+
+def test_plan_flags_buy_then_loss_sale_in_same_plan(ctx):
+    cfg, led, quotes = ctx
+    orders = [Order("small", "BBB", "buy", 1, 95), Order("small", "BBB", "sell", 3, 90)]
+    res = simulate(cfg, led, quotes, orders, date(2026, 1, 5))
+    assert any("buys BBB and then sells it at a loss" in w for w in res.warnings)
+
+
 def test_plan_rejects_oversell(ctx):
     cfg, led, quotes = ctx
     with pytest.raises(ValueError):
@@ -170,3 +185,27 @@ def test_validate_flags_bad_rows(ledger_root, capsys):
     main(["validate", "--ledger", str(ledger_root)])
     out = capsys.readouterr().out
     assert "should be negative" in out and "unknown account 'ghost'" in out
+
+
+def test_validate_flags_negative_deposit_and_shares(ledger_root, capsys):
+    with (ledger_root / "ledger" / "cash_flows.csv").open("a") as fh:
+        fh.write("2026-01-06,main,deposit,-50,bank,wrong sign\n")
+    with (ledger_root / "ledger" / "positions.csv").open("a") as fh:
+        fh.write("small,DDD,-1,10.00,2026-01-05,\n")
+    main(["validate", "--ledger", str(ledger_root)])
+    out = capsys.readouterr().out
+    assert "deposit on 2026-01-06 should be positive" in out
+    assert "negative shares or cost for small DDD" in out
+
+
+def test_table_flags_held_symbol_missing_from_slow_cache(ledger_root, capsys):
+    # Only held symbols and a benchmark that are all in the slow cache
+    (ledger_root / "config" / "profile.toml").write_text('benchmark = ""\ncore_symbols = []\nwatchlist = ["AAA"]\n')
+    slow = json.loads((ledger_root / "cache" / "slow-data.json").read_text())
+    slow["as_of"] = date.today().isoformat()
+    (ledger_root / "cache" / "slow-data.json").write_text(json.dumps(slow))
+    q = str(ledger_root / "cache" / "quotes.example.json")
+    main(["table", "--ledger", str(ledger_root), "--quotes", q])
+    out = capsys.readouterr().out
+    # TBIL is held but has no slow data, so the cache must be reported stale
+    assert "SLOW CACHE STALE" in out and "TBIL" in out.split("missing:")[1]
