@@ -1,0 +1,7 @@
+{
+  "as_of": "2026-01-05",
+  "symbols": {
+    "AAA": {"sma50": 105.0, "sma200": 98.0, "target_mean": 140.0, "ratings": {"buy": 20, "hold": 5, "sell": 1}, "pe": 22.0, "pe_type": "Forward", "next_earnings": null},
+    "BBB": {"sma50": 100.0, "sma200": 120.0, "target_mean": 130.0, "ratings": {"buy": 8, "hold": 8, "sell": 2}, "pe": 30.0, "pe_type": "TTM", "next_earnings": "2026-01-20"}
+  }
+}

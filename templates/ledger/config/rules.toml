@@ -1,0 +1,31 @@
+# Risk rules. Every number here is enforced by scripts/sd.py.
+
+[cash]
+min_cash_ratio = 0.10                 # pure cash / total market value, hard floor
+cash_like_symbols = ["USFR", "SGOV", "TBIL"]  # T-bill ETFs: safety cushion, sold first to fund buys, NOT counted as cash
+
+[concentration]
+max_single = 0.15                     # any one symbol / total market value
+
+[[concentration.groups]]
+name = "ai_chips"
+symbols = ["NVDA", "AVGO", "AMD", "MU", "MRVL", "INTC"]
+max = 0.18
+
+[[concentration.groups]]
+name = "tier2_ai_infra"
+symbols = ["MU", "MRVL", "STX", "WDC", "INTC"]
+max = 0.05
+
+[buy_range]
+upper_sma50_mult = 1.03               # upper = min(SMA50*1.03, target*0.85)
+upper_target_mult = 0.85
+lower_sma200_mult = 0.97              # lower = SMA200*0.97
+downtrend_sma50_vs_sma200 = 0.98      # SMA50 < SMA200*0.98 => downtrend
+downtrend_lower_sma50_mult = 0.93     # downtrend lower = SMA50*0.93
+
+[wash_sale]
+window_days = 30
+
+[movers]
+threshold_pct = 3.0

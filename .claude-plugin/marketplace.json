@@ -1,0 +1,15 @@
+{
+  "name": "jason-stock-tools",
+  "description": "Rule-based daily US-stock workflow for Claude Code, backed by a private git ledger",
+  "owner": {
+    "name": "Jason Li",
+    "url": "https://github.com/Jason-Li11037"
+  },
+  "plugins": [
+    {
+      "name": "stock-daily",
+      "source": "./plugins/stock-daily",
+      "description": "Quotes, news, buy ranges, cash-floor and wash-sale checks, ledger updates and weekly summaries"
+    }
+  ]
+}

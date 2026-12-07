@@ -1,0 +1,4 @@
+date,account,symbol,side,shares,price,fees,realized_pnl,note
+2025-12-20,main,CCC,buy,10,100.00,0,,
+2026-01-03,main,CCC,sell,10,90.00,0.10,-100.10,loss sale opens wash-sale window
+2026-01-04,small,BBB,sell,2,110.00,0.05,19.95,

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.DS_Store
+# Never commit a real ledger into this public repo
+/ledger/
+/data/
+*.local.*
+.env

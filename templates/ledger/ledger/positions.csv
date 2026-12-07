@@ -1,0 +1,4 @@
+account,symbol,shares,cost_basis,as_of,note
+main,AAA,10,1000.00,2026-01-05,
+main,TBIL,100,5000.00,2026-01-05,
+small,BBB,5,500.00,2026-01-05,

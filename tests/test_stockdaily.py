@@ -1,0 +1,172 @@
+import json
+import shutil
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "plugins" / "stock-daily" / "skills" / "stock-daily" / "scripts"))
+
+from stockdaily.cli import main  # noqa: E402
+from stockdaily.config import load_config  # noqa: E402
+from stockdaily.ledger import load_ledger  # noqa: E402
+from stockdaily.market import Quote, Slow, buy_range, load_quotes, slow_cache_is_stale  # noqa: E402
+from stockdaily.plan import Order, simulate  # noqa: E402
+from stockdaily.portfolio import build_portfolio, check_limits, realized_summary, reconcile_cost  # noqa: E402
+from stockdaily.washsale import open_windows  # noqa: E402
+
+TEMPLATE = ROOT / "templates" / "ledger"
+
+
+@pytest.fixture
+def ledger_root(tmp_path):
+    dst = tmp_path / "ledger-repo"
+    shutil.copytree(TEMPLATE, dst)
+    return dst
+
+
+@pytest.fixture
+def ctx(ledger_root):
+    cfg = load_config(ledger_root)
+    led = load_ledger(cfg.ledger_dir)
+    _, quotes = load_quotes(ledger_root / "cache" / "quotes.example.json")
+    return cfg, led, quotes
+
+
+RULES = load_config(TEMPLATE).rules
+
+
+# ------------------------------------------------------------- buy ranges
+
+
+def test_buy_range_uptrend_in_range():
+    br = buy_range(Quote("X", 104, 100), Slow("X", sma50=105, sma200=98, target_mean=140), RULES)
+    assert br.upper == pytest.approx(108.15)  # min(105*1.03, 140*0.85=119)
+    assert br.lower == pytest.approx(95.06)   # 98*0.97
+    assert br.status == "in_range" and not br.downtrend
+
+
+def test_buy_range_target_caps_upper():
+    br = buy_range(Quote("X", 90, 100), Slow("X", sma50=200, sma200=100, target_mean=150), RULES)
+    assert br.upper == pytest.approx(127.5)  # 150*0.85 < 200*1.03
+    assert br.lower == pytest.approx(97.0)   # 100*0.97
+    assert br.status == "below_support"
+
+
+def test_buy_range_downtrend_uses_sma50():
+    br = buy_range(Quote("X", 95, 99), Slow("X", sma50=100, sma200=120, target_mean=130), RULES)
+    assert br.downtrend
+    assert br.lower == pytest.approx(93.0)
+    assert br.status == "in_range"
+
+
+def test_buy_range_no_range_and_no_data():
+    # AAPL-like: target barely above price makes upper < lower
+    br = buy_range(Quote("X", 349, 345), Slow("X", sma50=344.7, sma200=307.03, target_mean=349.49), RULES)
+    assert br.status == "no_range"
+    assert buy_range(Quote("Y", 1, 1), None, RULES).status == "no_data"
+
+
+def test_buy_range_etf_without_target():
+    br = buy_range(Quote("VOO", 665.46, 669.37), Slow("VOO", sma50=693.05, sma200=675.50), RULES)
+    assert br.upper == pytest.approx(693.05 * 1.03)
+    assert br.status == "in_range"
+
+
+def test_slow_cache_staleness():
+    monday = date(2026, 12, 7)
+    assert not slow_cache_is_stale("2026-12-07", date(2026, 12, 9), [])
+    assert slow_cache_is_stale("2026-12-04", monday, [])
+    assert slow_cache_is_stale("2026-12-07", monday, ["NVDA"])
+    assert slow_cache_is_stale("", monday, [])
+
+
+# -------------------------------------------------------------- ledger
+
+
+def test_reconcile_template_is_balanced(ctx):
+    cfg, led, _ = ctx
+    checks = {c.account: c for c in reconcile_cost(cfg, led)}
+    assert checks["main"].expected == 7500.00 and checks["main"].diff == 0
+    assert checks["small"].expected == 750.00 and checks["small"].diff == 0
+
+
+def test_realized_summary(ctx):
+    _, led, _ = ctx
+    r = realized_summary(led)
+    assert r.trades == pytest.approx(-80.15)
+    assert r.dividends == pytest.approx(0.10)
+    assert r.total == pytest.approx(169.95)
+    windowed = realized_summary(led, since=date(2026, 1, 4))
+    assert windowed.trades == pytest.approx(19.95) and windowed.external == 0
+
+
+def test_wash_sale_windows(ctx):
+    _, led, _ = ctx
+    ws = open_windows(led, date(2026, 1, 5))
+    assert [w.symbol for w in ws] == ["CCC"]
+    assert ws[0].ends == date(2026, 2, 2)
+    assert open_windows(led, date(2026, 2, 3)) == []
+
+
+def test_portfolio_and_cash_like(ctx):
+    cfg, led, quotes = ctx
+    pf = build_portfolio(cfg, led, quotes)
+    assert pf.total_value == pytest.approx(8275.00)
+    assert pf.cash_like_value == pytest.approx(5010.00)
+    # TBIL is cash-like, so it is exempt from the single-name cap
+    assert check_limits(cfg, pf) == []
+
+
+def test_cash_floor_breach(ctx):
+    cfg, led, quotes = ctx
+    cfg.rules["cash"]["min_cash_ratio"] = 0.5
+    breaches = check_limits(cfg, build_portfolio(cfg, led, quotes))
+    assert [b.rule for b in breaches] == ["cash_floor"]
+
+
+def test_plan_simulation_and_wash_warning(ctx):
+    cfg, led, quotes = ctx
+    orders = [Order("main", "TBIL", "sell", 20, 50.10), Order("main", "CCC", "buy", 5, 95)]
+    res = simulate(cfg, led, quotes, orders, date(2026, 1, 5))
+    cash_after = {a.account: a.stock_cash for a in res.after.accounts}
+    assert cash_after["main"] == pytest.approx(1500 + 1002 - 475)
+    assert any("WASH SALE" in w for w in res.warnings)
+    # the input ledger is not mutated
+    assert led.cash_for("main") == 1500.00
+
+
+def test_plan_rejects_oversell(ctx):
+    cfg, led, quotes = ctx
+    with pytest.raises(ValueError):
+        simulate(cfg, led, quotes, [Order("main", "AAA", "sell", 999, 100)], date(2026, 1, 5))
+
+
+# ----------------------------------------------------------------- CLI
+
+
+@pytest.mark.parametrize("cmd", ["validate", "symbols", "reconcile", "realized", "washsale"])
+def test_cli_commands_run(ledger_root, cmd, capsys):
+    assert main([cmd, "--ledger", str(ledger_root)]) == 0
+    assert capsys.readouterr().out.strip()
+
+
+def test_cli_quote_commands(ledger_root, capsys, tmp_path):
+    q = str(ledger_root / "cache" / "quotes.example.json")
+    for cmd in ("table", "ranges", "portfolio"):
+        assert main([cmd, "--ledger", str(ledger_root), "--quotes", q]) == 0
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"orders": [{"account": "main", "symbol": "AAA", "side": "buy", "shares": 1, "price": 104}]}))
+    assert main(["plan", "--ledger", str(ledger_root), "--quotes", q, "--plan", str(plan), "--date", "2026-01-05"]) == 0
+    out = capsys.readouterr().out
+    assert "Cash ratio" in out and "IN RANGE" in out
+
+
+def test_validate_flags_bad_rows(ledger_root, capsys):
+    with (ledger_root / "ledger" / "cash_flows.csv").open("a") as fh:
+        fh.write("2026-01-06,main,withdrawal,500,bank,wrong sign\n2026-01-06,ghost,deposit,1,bank,\n")
+    main(["validate", "--ledger", str(ledger_root)])
+    out = capsys.readouterr().out
+    assert "should be negative" in out and "unknown account 'ghost'" in out

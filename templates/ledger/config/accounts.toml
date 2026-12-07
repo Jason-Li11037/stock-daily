@@ -1,0 +1,19 @@
+# One block per brokerage account. Only the last 4 digits are ever stored.
+
+[[accounts]]
+id = "main"
+label = "Main (margin)"
+last4 = "1234"
+role = "main"
+default = true
+margin_buffer = 1000.0   # interest-free margin included in buying_power; NOT cash
+notes = "stock cash = buying_power - margin_buffer"
+
+[[accounts]]
+id = "small"
+label = "Small"
+last4 = "5678"
+role = "small"
+default = false
+margin_buffer = 0.0
+notes = ""

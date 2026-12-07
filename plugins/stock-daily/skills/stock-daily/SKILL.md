@@ -1,0 +1,230 @@
+---
+name: stock-daily
+description: "Daily US-stock workflow backed by a git ledger: pull quotes, today's market news, buy/sell analysis with rule-based buy ranges, update holdings/cost/realized profit, holdings overview, weekly summary. Use for: good morning / start today's task, pull data, quotes, news, buy/sell analysis, should I buy X, I bought/sold, transfer, update holdings, reconcile, my P&L, weekly summary. Chinese triggers: 早上好, 开始今天的任务, 拉数据, 看行情, 新闻, 买卖分析, 我买了/卖了, 转账, 更新持仓, 记账, 对账, 看持仓, 盈亏, 周总结."
+---
+
+# Stock Daily
+
+One entry point, five modules. Pick the module from what the user says; **when the
+request is vague or just starts the day, run the full flow**.
+
+**News rule:** whenever module ① runs, module ② runs right after it, unless the user
+explicitly says "quotes only / no news".
+
+| User says | Run |
+|---|---|
+| good morning / start today / today's analysis / pull data (no detail) / skill invoked without arguments | light check → ① → ② → ③ |
+| pull data / quotes | ① → ② |
+| quotes only / no news | ① |
+| news / what happened | ② |
+| buy/sell analysis / should I buy X | ③ (run ① first if this conversation has no ① data) |
+| I bought/sold… / transferred / update holdings / reconcile | ④ |
+| holdings / cost vs price / my P&L | ⑤ |
+| weekly summary | weekly summary (end of file) |
+
+## 0. Shared rules
+
+### Where things live
+The **ledger root** is a separate, private git repo (see `reference/ledger-schema.md`).
+Resolve it as: `$STOCK_LEDGER_DIR` → current working directory. It contains:
+
+- `config/profile.toml` — output `language`, `benchmark`, `core_symbols`, `watchlist`,
+  `data_sources`, `[style].notes` (the investor's standing preferences — obey them),
+  holding-style `[classification]`.
+- `config/rules.toml` — cash floor, cash-like ETFs, concentration limits, buy-range
+  multipliers, wash-sale window, mover threshold.
+- `config/accounts.toml` — accounts, `last4`, `margin_buffer`, per-account `notes`.
+- `ledger/*.csv` — positions, cash, anchors, transactions, cash_flows, snapshots,
+  external_realized.
+- `cache/slow-data.json` — weekly slow data. `cache/quotes.json` — today's quotes.
+- `notes/` — free-text context (open items, funding, history). Read `notes/todo.md`.
+- `reports/daily/`, `reports/weekly/` — saved reports.
+
+Read the three config files once per conversation.
+
+### Calculations
+**Never do arithmetic in your head.** Every sum, difference, percentage, buy range,
+cash ratio, concentration and wash-sale check goes through the bundled CLI:
+
+```bash
+SD="python3 <this skill's base directory>/scripts/sd.py"
+$SD symbols                      # symbols to quote, in batches of <= 20
+$SD table     --quotes cache/quotes.json
+$SD ranges    --quotes cache/quotes.json
+$SD portfolio --quotes cache/quotes.json
+$SD plan      --quotes cache/quotes.json --plan /tmp/plan.json
+$SD reconcile | $SD realized [--since D --until D] | $SD washsale [--symbol X] | $SD validate
+```
+
+For anything the CLI does not cover, write a short Python snippet. Never mental math.
+
+### Language and format
+Reply in `profile.language`; keep code, tool arguments and file contents in English.
+Lead with the conclusion; tables plus short sentences; no narration of the process.
+
+### Accounts
+Call the broker's account list first. Map broker accounts to `accounts.toml` by
+last 4 digits. Only ever show the last 4 digits. Respect each account's `notes`
+(for example: a prediction-market sub-account is not visible to the broker tools and
+is tracked separately, never counted as investment capital or profit).
+
+### Data sources
+Follow `profile.data_sources` in order (typically Robinhood MCP → yfinance MCP → FMP).
+Known limits: FMP free tier lacks some symbols and batch quotes — do not retry.
+Web search is only for news and explaining unusual moves. If every source fails, reuse
+data already in this conversation, mark its timestamp, and make no further calls.
+
+### Read-only broker access — hard rule
+Only call read tools (`get_*`). **Never** call `place_*`, `review_*`, `cancel_*`,
+`exercise_*` or any other order-entry tool. The user places every order personally.
+
+### Price timing
+From the quote, use whichever of last regular / last extended-hours trade has the newer
+timestamp. Day % uses the **split-adjusted** previous close. On weekends or premarket,
+label prices "as of <date> close".
+
+### Saving tokens
+Reuse data already fetched in this conversation unless the user says "refresh".
+Fast data (quotes) every time, one batched call (≤ 20 symbols per call).
+Slow data (SMAs, targets/ratings, PE, earnings dates) once per week via the cache.
+Tax lots only when module ④ needs them.
+
+### Symbol list
+`$SD symbols` = current holdings + `core_symbols` + `watchlist` + `benchmark`.
+`core_symbols` are always included. Sold-out symbols stay on the watchlist.
+
+## Light check (full flow only)
+
+For every account, fetch portfolio and positions in parallel and compare **share counts
+and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
+(stock cash = buying power − `margin_buffer`).
+- Match: one line "Holdings match the ledger ✅".
+- Mismatch: list the differences, suggest running ④, and use live broker data for ③.
+  Do not edit the ledger here.
+
+## ① Market data
+
+1. **Slow cache.** Read `cache/slow-data.json`. Refresh when it is older than this
+   week's Monday, missing a symbol, or the user says "refresh" (only fetch missing
+   symbols when that is the only problem):
+   - analyst ratings for all symbols in one call → `target_mean`, buy/hold/sell;
+   - SMA 50 and 200 (daily, latest; start 7 days back), ≤ 10 symbols per call;
+   - Forward PE from yfinance `get_stock_info` (`forwardPE` only) when available,
+     otherwise broker fundamentals PE with `"pe_type": "TTM"`;
+   - earnings calendar for the next 31 days (filter in Python to our symbols).
+   Write the merged result back to `cache/slow-data.json` (`as_of` = today).
+2. **Quotes.** One batched quote call. Write `cache/quotes.json`:
+   `{"as_of": "...", "quotes": {"SYM": {"price": ..., "prev_close": <adjusted>}}}`.
+3. **Output** `$SD table --quotes cache/quotes.json`: holdings first, watchlist next,
+   benchmark last; columns Symbol | Price | Day % | PE | Target | Upside | Ratings,
+   followed by the movers line (±`movers.threshold_pct`). No SMA columns in this table.
+
+## ② Today's news
+
+1. In one turn, send 4 web searches in parallel (use the real date):
+   - "stock market today {Month D, YYYY}" (extended mode — standard often returns
+     the same day in past years)
+   - "{core symbol} AI chip stocks news {Month D, YYYY}"
+   - "{held or moving symbols} stock news {Month D, YYYY}" (if no stock holdings, use the
+     watchlist names that reported earnings last night)
+   - "oil energy stocks news {Month D, YYYY}"
+2. **Check dates.** Keep only articles from today or the previous trading day. Open at
+   least one same-day market wrap with a fetch to confirm index moves, yields and oil.
+   If results are all stale, run one more extended search instead of padding.
+3. For held symbols moving ≥ the mover threshold, find the cause (yfinance news, else one
+   web search).
+4. This week's risk events: CPI, PCE, FOMC, payrolls, and earnings for holdings and
+   watchlist (from the slow cache). Search "economic calendar week of {date}" once a week.
+   Only list confirmed dates.
+5. Stocks and sectors only. Politics only if the user asks or it directly explains a move.
+6. Output: 3–6 headlines, one line each: event → which symbols → bullish/bearish/neutral;
+   a risk-event table (Date | Event | Affected); a **Sources** list as [title](URL).
+
+## ③ Buy/sell analysis
+
+Requires ① data and live broker cash.
+
+**Ideal buy range** — `$SD ranges --quotes cache/quotes.json` (formula in
+`rules.toml [buy_range]`): upper = min(SMA50×1.03, target×0.85) (ETFs: SMA50×1.03);
+lower = SMA200×0.97, or SMA50×0.93 when SMA50 < SMA200×0.98 (downtrend → "small
+tranches only"). Status: below support / in range / high, wait for pullback / no range.
+
+**Per symbol**
+- Holdings: one line each on fundamentals, valuation, technicals (cite SMA50/200),
+  risk, then range status.
+- Watchlist: the four dimensions only for names **in range** or **moving ≥ threshold**;
+  everything else one line (range + status). If the user asks for "all", give every
+  symbol an action and trigger price.
+
+**Suggestions** — must cite current holdings and live cash.
+- Each line: account, symbol, buy/sell, shares, limit range, dollar amount. Default to
+  2–3 tranches gated on events (payrolls, CPI, FOMC, big earnings).
+- Write the plan to `/tmp/plan.json` and run `$SD plan`. Report cash after per account
+  and the combined cash ratio. **Never suggest anything that breaks the cash floor.**
+  Cash-like ETFs (`rules.cash.cash_like_symbols`) are the safety cushion and the first
+  source of funds for buys.
+- No leverage: `margin_buffer` inside buying power is not cash.
+- Sells/trims: show bull and bear cases side by side; the user decides. Follow
+  `profile.style.notes` (e.g. do not push selling on technicals alone).
+- Wash sale: run `$SD washsale`; flag any buy inside an open window, and before any
+  loss sale check buys in the last 30 days (all accounts) and warn not to re-buy for 30 days.
+- Concentration limits from `rules.toml` — the plan output lists breaches.
+- On weekends/premarket, give an order plan for the next session.
+- Last line: analysis only; the user places all orders.
+
+## ④ Update holdings, cost, realized profit
+
+1. Read `ledger/*.csv`, `notes/todo.md`.
+2. Per account, in parallel: portfolio, positions, orders since the last ledger update,
+   realized P&L since the last ledger update.
+3. Tax lots only for new symbols, symbols with wash-sale lots, or missing average cost.
+   Shares transferred between accounts can show empty lots while syncing — keep the
+   ledger cost and mark "lots syncing".
+4. Cash priority: user's stated number or screenshot > buying power − `margin_buffer` >
+   the portfolio `cash` field (lags; may include sub-accounts).
+5. Draft the ledger changes:
+   - `transactions.csv`: one row per fill; sells carry `realized_pnl` **net of fees**
+     (broker realized gain − fees).
+   - `cash_flows.csv`: deposits/withdrawals/transfers (signed), dividends, interest.
+     Transfers and deposits are never profit. Dividends count as realized profit;
+     interest is recorded but not counted as trading profit.
+   - `positions.csv` and `cash.csv`: overwrite to the new current state.
+   - `anchors.csv`: only when the user confirms a new anchor number.
+   - `snapshots.csv`: append today's per-account value.
+6. Run `$SD validate`, `$SD reconcile`, `$SD realized`. Output:
+   per-account table Symbol | Shares | Cost | Value | Unrealized | Check ✅/❌; cash and
+   whether account cost is a whole number; realized detail and totals; a list of
+   differences, each with a likely cause (dividends and broker interest are common).
+   Ask only about differences you cannot explain.
+7. **Write and commit only after the user has stated the trade or confirmed the
+   reconciliation.** Commit in the ledger repo:
+   `git add ledger notes && git commit -m "ledger: YYYY-MM-DD <summary>"`.
+   Update `notes/todo.md` (close finished items). Never invent numbers; the broker's
+   official figures are final.
+
+## ⑤ Holdings overview (read-only)
+
+1. Fetch portfolio + positions for every account and one batched quote; write
+   `cache/quotes.json`.
+2. Cost: broker average cost × shares when present; otherwise ledger cost, marked †.
+   Note tax-basis vs cash-basis differences (wash sales) in one line under the table.
+3. `$SD portfolio --quotes cache/quotes.json` → per-account tables sorted by value,
+   subtotal line per account, all-accounts line with today's P&L and cash ratio vs floor.
+   Label price timing (premarket / intraday / as of close).
+4. If shares or cash differ from the ledger, list them and suggest ④. This module never
+   edits the ledger and gives no buy/sell advice.
+
+## Saving reports
+
+After a full-flow run, save the answer to `reports/daily/YYYY-MM-DD.md` and commit
+(`report: YYYY-MM-DD`). Also commit the refreshed `cache/slow-data.json` when it changed.
+
+## Weekly summary (user asks, or after Friday close)
+
+Three parts:
+1. Tech and energy trend: 5-day closing table (daily historicals) + sector narrative.
+2. News direction: the core storylines + one-line takeaway.
+3. Upcoming risk events in near / mid / far tiers with exact dates.
+
+Then this week's realized profit (`$SD realized --since <Mon> --until <Fri>`) and the
+running total (`$SD realized`). Save to `reports/weekly/{Mon}_to_{Fri}.md` and commit.

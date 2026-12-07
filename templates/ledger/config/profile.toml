@@ -1,0 +1,31 @@
+# Investor profile. Copy this whole templates/ledger folder into your PRIVATE repo.
+
+owner = "Your Name"
+language = "en"            # output language for reports, e.g. "zh" or "en"
+timezone = "America/New_York"
+benchmark = "VOO"
+
+# Always included in quotes, slow data and tables, even if not on the watchlist.
+core_symbols = ["NVDA"]
+
+# Symbols you track. Sold-out positions stay here automatically.
+watchlist = ["NVDA", "GOOGL", "AMZN", "MSFT", "AAPL", "META", "XOM"]
+
+# Data sources in priority order. The skill falls back down the list.
+data_sources = ["robinhood_mcp", "yfinance_mcp", "fmp_mcp"]
+
+[style]
+# Free-text guidance the skill must respect when giving buy/sell suggestions.
+notes = [
+  "Prefers buy-and-hold; do not push selling purely on weak technicals.",
+  "For any sell/trim idea, show bull and bear case side by side and let the investor decide.",
+  "Every suggestion needs account, symbol, side, shares, limit range and dollar amount.",
+]
+
+[classification]
+# Optional holding-style buckets used in commentary.
+long_term_core = ["GOOGL", "AMZN", "MSFT", "NVDA"]
+long_term_plus_swing = ["META"]
+income_defensive = ["XOM"]
+swing_only = []
+speculative_small = []
