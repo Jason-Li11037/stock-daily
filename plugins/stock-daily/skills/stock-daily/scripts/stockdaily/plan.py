@@ -58,6 +58,10 @@ def simulate(cfg: Config, ledger: Ledger, quotes: dict[str, Quote], orders: list
     warnings: list[str] = []
     window_days = cfg.rules["wash_sale"]["window_days"]
     known = {a.id for a in cfg.accounts}
+    # Orders earlier in this same plan count too: a planned loss sale followed by a
+    # planned re-buy (or the other way round) is a wash sale the ledger cannot show yet.
+    planned_loss_sales: set[str] = set()
+    planned_buys: set[str] = set()
 
     for o in orders:
         if o.account not in known:
@@ -72,6 +76,9 @@ def simulate(cfg: Config, ledger: Ledger, quotes: dict[str, Quote], orders: list
                 warnings.append(f"{o.account}: buying {o.symbol} ${o.amount:,.2f} exceeds cash ${cash_row.stock_cash:,.2f} (would use margin)")
             for w in open_windows(ledger, today, window_days, o.symbol):
                 warnings.append(f"WASH SALE: buying {o.symbol} before {w.ends} re-opens the {w.sale_date} loss of -${abs(w.loss):,.2f} ({w.account})")
+            if o.symbol in planned_loss_sales:
+                warnings.append(f"WASH SALE: this plan sells {o.symbol} at a loss and buys it back")
+            planned_buys.add(o.symbol)
             cash_row.stock_cash -= o.amount
             if pos:
                 pos.shares += o.shares
@@ -86,6 +93,9 @@ def simulate(cfg: Config, ledger: Ledger, quotes: dict[str, Quote], orders: list
                 buys = recent_buys(ledger, o.symbol, today, window_days)
                 if buys:
                     warnings.append(f"WASH SALE: selling {o.symbol} at a loss with {len(buys)} buy(s) in the last {window_days} days")
+                if o.symbol in planned_buys:
+                    warnings.append(f"WASH SALE: this plan buys {o.symbol} and then sells it at a loss")
+                planned_loss_sales.add(o.symbol)
                 warnings.append(f"{o.symbol}: estimated loss -${basis - o.amount:,.2f}; no re-buy for {window_days} days in any account")
             pos.shares -= o.shares
             pos.cost_basis -= basis
