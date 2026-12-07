@@ -104,6 +104,10 @@ merged back to `main` through a pull request whose body is the weekly summary. `
 prints the branch name, today's report path and whether the weekly slow-data cache is due.
 A second run on the same day updates that day's report instead of adding a new file.
 
+Trades stay in one append-only `ledger/transactions.csv` (no per-week CSV files to merge).
+`sd.py trades` prints the week's trades, cash flows and realized profit from it; that table
+goes into the weekly report and the PR body, and the PR diff shows exactly the week's rows.
+
 ## Quick start
 
 ```bash

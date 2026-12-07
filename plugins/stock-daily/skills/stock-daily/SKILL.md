@@ -56,6 +56,7 @@ $SD portfolio --quotes cache/quotes.json
 $SD plan      --quotes cache/quotes.json --plan /tmp/plan.json
 $SD reconcile | $SD realized [--since D --until D] | $SD washsale [--symbol X] | $SD validate
 $SD week                         # this week's branch name, today's report path, slow-cache status
+$SD trades [--date D | --since D --until D]  # trades + cash flows table (default: this week)
 ```
 
 For anything the CLI does not cover, write a short Python snippet. Never mental math.
@@ -239,7 +240,7 @@ Run `$SD week` at the start of a full flow, before anything is written. When
 3. Every commit of the week (reports, slow cache, ledger updates) goes on this branch.
    Push after each commit: `git push -u origin <branch>`.
 4. Open the PR to `main` after the weekly summary (or at the first run of the next week),
-   titled `Week <branch>`, with the weekly summary as its body. Merge only when the user
+   titled `Week <branch>`, with the weekly summary (including the `$SD trades` table) as its body. Merge only when the user
    says so, by fast-forward: `git checkout main && git merge --ff-only <branch> &&
    git push origin main` (no merge commit).
 
@@ -252,5 +253,9 @@ Three parts:
 2. News direction: the core storylines + one-line takeaway.
 3. Upcoming risk events in near / mid / far tiers with exact dates.
 
-Then this week's realized profit (`$SD realized --since <Mon> --until <Fri>`) and the
-running total (`$SD realized`). Save to `reports/weekly/{Mon}_to_{Fri}.md` and commit.
+Then this week's trades: paste `$SD trades` (Monday-Sunday table of trades and cash flows
+with the week's realized profit, same rules as `realized`) and the running total
+(`$SD realized`). Save to `reports/weekly/{Mon}_to_{Fri}.md` and commit.
+
+Trades live only in the single append-only `ledger/transactions.csv`; never create
+per-week CSV copies. The weekly table is generated from it each time.

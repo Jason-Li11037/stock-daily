@@ -1,6 +1,6 @@
 {
   "name": "stock-daily",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Daily US-stock workflow: quotes, news, rule-based buy ranges, cash-floor / concentration / wash-sale checks, git-ledger updates, weekly summaries. Read-only broker access.",
   "author": {
     "name": "Jason Li",

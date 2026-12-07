@@ -263,3 +263,28 @@ def test_cli_week(ledger_root, capsys):
     assert main(["week", "--ledger", str(ledger_root), "--date", "2026-01-07"]) == 0
     out = capsys.readouterr().out
     assert "Branch: 0105-0111\n" in out and "(exists - update it)" in out and "Slow cache:" in out
+
+
+def test_cli_trades_defaults_to_this_week(ledger_root, capsys):
+    # 2026-01-02 is in the week 2025-12-29 .. 2026-01-04 (crosses the year).
+    assert main(["trades", "--ledger", str(ledger_root), "--date", "2026-01-02"]) == 0
+    out = capsys.readouterr().out
+    assert "week 1229-0104" in out
+    assert "| 2026-01-03 | main | CCC | sell | 10 | 90.00 | $900.00 | $0.10 | -$100.10 |" in out
+    assert "| 2026-01-04 | small | BBB | sell | 2 | 110.00 | $220.00 | $0.05 | +$19.95 |" in out
+    assert "2025-12-20" not in out  # last week's buy is not in this week
+    assert "Buys: 0 for $0.00 | Sells: 2 for $1,120.00 | Fees: $0.15" in out
+    assert "| 2026-01-04 | small | deposit | +$30.05 | bank | salary |" in out
+    # Same rules as `realized`: trades + dividends; deposits are not profit.
+    assert "**Realized in window: -$80.05** (trades -$80.15, dividends +$0.10)" in out
+
+
+def test_cli_trades_explicit_window_and_empty(ledger_root, capsys):
+    assert main(["trades", "--ledger", str(ledger_root), "--since", "2025-12-01", "--until", "2025-12-31"]) == 0
+    out = capsys.readouterr().out
+    assert "Trades 2025-12-01 to 2025-12-31" in out
+    assert "| 2025-12-20 | main | CCC | buy | 10 | 100.00 | $1,000.00 | - | - |" in out
+    assert "No cash flows." in out
+    assert main(["trades", "--ledger", str(ledger_root), "--date", "2026-03-04"]) == 0
+    out = capsys.readouterr().out
+    assert "No trades." in out and "No cash flows." in out and "Realized in window: $0.00" in out

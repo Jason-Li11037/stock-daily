@@ -11,6 +11,7 @@ paste results straight into its answer.
     python3 sd.py validate                               # ledger sanity checks
     python3 sd.py symbols                                # symbols to quote today
     python3 sd.py week       [--date D]                 # week branch, report path, slow-cache status
+    python3 sd.py trades     [--date D | --since D --until D]  # trade + cash-flow table (default: this week)
 
 Ledger root: --ledger > $STOCK_LEDGER_DIR > current directory.
 """
@@ -264,10 +265,55 @@ def cmd_week(cfg: Config, ledger: Ledger, args) -> str:
     return "\n".join(lines)
 
 
+def cmd_trades(cfg: Config, ledger: Ledger, args) -> str:
+    """Trades and cash flows in a date window, read from the single append-only ledger.
+
+    Default window: the Monday-Sunday week containing --date (or today). Used for the
+    weekly summary and the weekly PR body; it never writes anything.
+    """
+    if args.since or args.until:
+        since = date.fromisoformat(args.since) if args.since else date.min
+        until = date.fromisoformat(args.until) if args.until else date.max
+        title = f"Trades {args.since or 'start'} to {args.until or 'today'}"
+    else:
+        since, until = week_bounds(date.fromisoformat(args.date) if args.date else date.today())
+        title = f"Trades {since.isoformat()} (Mon) to {until.isoformat()} (Sun), week {week_branch(since)}"
+    inside = lambda d: since <= d <= until  # noqa: E731
+    txs = sorted((t for t in ledger.transactions if inside(t.date)), key=lambda t: t.date)
+    flows = sorted((f for f in ledger.cash_flows if inside(f.date)), key=lambda f: f.date)
+    out = [f"### {title}", ""]
+    if txs:
+        rows = [[str(t.date), t.account, t.symbol, t.side, f"{t.shares:g}", f"{t.price:,.2f}" if round(t.price, 2) == t.price else f"{t.price:,.4f}",
+                 _money(t.gross), _money(t.fees) if t.fees else "-",
+                 _signed(t.realized_pnl) if t.side == "sell" else "-", t.note]
+                for t in txs]
+        out.append(_table(["Date", "Account", "Symbol", "Side", "Shares", "Price", "Amount", "Fees", "Realized (net)", "Note"], rows))
+        buys = [t for t in txs if t.side == "buy"]
+        sells = [t for t in txs if t.side == "sell"]
+        out += ["", f"Buys: {len(buys)} for {_money(sum(t.gross for t in buys))} | "
+                    f"Sells: {len(sells)} for {_money(sum(t.gross for t in sells))} | "
+                    f"Fees: {_money(sum(t.fees for t in txs))}"]
+    else:
+        out.append("No trades.")
+    out += ["", "#### Cash flows", ""]
+    if flows:
+        rows = [[str(f.date), f.account, f.type, _signed(f.amount), f.counterparty, f.note] for f in flows]
+        out.append(_table(["Date", "Account", "Type", "Amount", "Counterparty", "Note"], rows))
+    else:
+        out.append("No cash flows.")
+    count_interest = bool(cfg.rules.get("profit", {}).get("count_interest", False))
+    r = realized_summary(ledger, since, until, count_interest)
+    parts = [f"trades {_signed(r.trades)}", f"dividends {_signed(r.dividends)}"]
+    if count_interest:
+        parts.append(f"interest {_signed(r.interest)}")
+    out += ["", f"**Realized in window: {_signed(r.broker_total)}** (" + ", ".join(parts) + ")"]
+    return "\n".join(out)
+
+
 COMMANDS = {
     "symbols": cmd_symbols, "table": cmd_table, "ranges": cmd_ranges, "portfolio": cmd_portfolio,
     "reconcile": cmd_reconcile, "realized": cmd_realized, "washsale": cmd_washsale,
-    "plan": cmd_plan, "validate": cmd_validate, "week": cmd_week,
+    "plan": cmd_plan, "validate": cmd_validate, "week": cmd_week, "trades": cmd_trades,
 }
 
 
