@@ -29,3 +29,8 @@ long_term_plus_swing = ["META"]
 income_defensive = ["XOM"]
 swing_only = []
 speculative_small = []
+
+[git]
+# true: all ledger commits for a Monday-Sunday week go to a branch named by `sd.py week`
+# (e.g. "1207-1213"), merged back to main through a pull request at the end of the week.
+weekly_branch = false

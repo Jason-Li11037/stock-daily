@@ -55,6 +55,7 @@ $SD ranges    --quotes cache/quotes.json
 $SD portfolio --quotes cache/quotes.json
 $SD plan      --quotes cache/quotes.json --plan /tmp/plan.json
 $SD reconcile | $SD realized [--since D --until D] | $SD washsale [--symbol X] | $SD validate
+$SD week                         # this week's branch name, today's report path, slow-cache status
 ```
 
 For anything the CLI does not cover, write a short Python snippet. Never mental math.
@@ -105,7 +106,8 @@ and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
 
 ## ① Market data
 
-1. **Slow cache.** Read `cache/slow-data.json`. Refresh when it is older than this
+1. **Slow cache.** Read `cache/slow-data.json` (`$SD week` says whether it is stale). Refresh
+   at most once per Monday-Sunday week: when it is older than this
    week's Monday, missing a symbol, or the user says "refresh" (only fetch missing
    symbols when that is the only problem):
    - analyst ratings for all symbols in one call → `target_mean`, buy/hold/sell;
@@ -199,7 +201,8 @@ tranches only"). Status: below support / in range / high, wait for pullback / no
    Ask only about differences you cannot explain.
 7. **Write and commit only after the user has stated the trade or confirmed the
    reconciliation.** Commit in the ledger repo:
-   `git add ledger notes && git commit -m "ledger: YYYY-MM-DD <summary>"`.
+   `git add ledger notes && git commit -m "ledger: YYYY-MM-DD <summary>"` (on the week branch,
+   see "Git workflow").
    Update `notes/todo.md` (close finished items). Never invent numbers; the broker's
    official figures are final.
 
@@ -217,8 +220,30 @@ tranches only"). Status: below support / in range / high, wait for pullback / no
 
 ## Saving reports
 
-After a full-flow run, save the answer to `reports/daily/YYYY-MM-DD.md` and commit
-(`report: YYYY-MM-DD`). Also commit the refreshed `cache/slow-data.json` when it changed.
+One file per day. After a full-flow run, save the answer to `reports/daily/YYYY-MM-DD.md`.
+If the flow runs again the same day, **rewrite that same file** with the latest data so it
+reads as one report for the day (git keeps the earlier version); never add `-2` files.
+Commit `report: YYYY-MM-DD` the first time and `report: YYYY-MM-DD (update HH:MM ET)` after.
+When the slow cache was refreshed, commit it separately: `cache: slow data <week branch>`.
+
+## Git workflow (ledger repo)
+
+Run `$SD week` at the start of a full flow, before anything is written. When
+`profile.toml` has `[git] weekly_branch = true`:
+
+1. `git fetch`. The target branch is the `Branch:` line (Monday-Sunday, `MMDD-MMDD`).
+2. Already on it: continue. It exists locally or on origin: check it out (pull with
+   `--ff-only`). Otherwise create it from an up-to-date `main`. If last week's branch still
+   has commits that are not on `main`, tell the user and offer to finish its PR first;
+   do not stack weeks without asking.
+3. Every commit of the week (reports, slow cache, ledger updates) goes on this branch.
+   Push after each commit: `git push -u origin <branch>`.
+4. Open the PR to `main` after the weekly summary (or at the first run of the next week),
+   titled `Week <branch>`, with the weekly summary as its body. Merge only when the user
+   says so, by fast-forward: `git checkout main && git merge --ff-only <branch> &&
+   git push origin main` (no merge commit).
+
+With `weekly_branch = false`, commit to the current branch.
 
 ## Weekly summary (user asks, or after Friday close)
 

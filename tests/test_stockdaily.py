@@ -16,6 +16,7 @@ from stockdaily.market import Quote, Slow, buy_range, load_quotes, slow_cache_is
 from stockdaily.plan import Order, simulate  # noqa: E402
 from stockdaily.portfolio import build_portfolio, check_limits, realized_summary, reconcile_cost  # noqa: E402
 from stockdaily.washsale import open_windows  # noqa: E402
+from stockdaily.weeks import week_bounds, week_branch  # noqa: E402
 
 TEMPLATE = ROOT / "templates" / "ledger"
 
@@ -235,3 +236,30 @@ def test_table_flags_held_symbol_missing_from_slow_cache(ledger_root, capsys):
     out = capsys.readouterr().out
     # TBIL is held but has no slow data, so the cache must be reported stale
     assert "SLOW CACHE STALE" in out and "TBIL" in out.split("missing:")[1]
+
+
+# ----------------------------------------------------------------- weeks
+
+
+@pytest.mark.parametrize("d, branch", [
+    (date(2026, 12, 7), "1207-1213"),   # Monday
+    (date(2026, 12, 13), "1207-1213"),  # Sunday
+    (date(2026, 12, 14), "1214-1220"),
+    (date(2026, 12, 30), "1228-0103"),  # crosses the year
+])
+def test_week_branch(d, branch):
+    assert week_branch(d) == branch
+    monday, sunday = week_bounds(d)
+    assert monday.weekday() == 0 and (sunday - monday).days == 6
+
+
+def test_cli_week(ledger_root, capsys):
+    assert main(["week", "--ledger", str(ledger_root), "--date", "2026-01-07"]) == 0
+    out = capsys.readouterr().out
+    assert "Branch: 0105-0111 (weekly_branch is off" in out and "Daily report: reports/daily/2026-01-07.md (new)" in out
+    (ledger_root / "reports" / "daily" / "2026-01-07.md").write_text("x")
+    prof = ledger_root / "config" / "profile.toml"
+    prof.write_text(prof.read_text().replace("weekly_branch = false", "weekly_branch = true"))
+    assert main(["week", "--ledger", str(ledger_root), "--date", "2026-01-07"]) == 0
+    out = capsys.readouterr().out
+    assert "Branch: 0105-0111\n" in out and "(exists - update it)" in out and "Slow cache:" in out

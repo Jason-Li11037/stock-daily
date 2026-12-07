@@ -10,6 +10,7 @@ paste results straight into its answer.
     python3 sd.py plan       --quotes q.json --plan p.json
     python3 sd.py validate                               # ledger sanity checks
     python3 sd.py symbols                                # symbols to quote today
+    python3 sd.py week       [--date D]                 # week branch, report path, slow-cache status
 
 Ledger root: --ledger > $STOCK_LEDGER_DIR > current directory.
 """
@@ -27,6 +28,7 @@ from .market import buy_range, load_quotes, load_slow, movers, slow_cache_is_sta
 from .plan import load_plan, simulate
 from .portfolio import PortfolioView, build_portfolio, check_limits, realized_summary, reconcile_cost
 from .washsale import open_windows
+from .weeks import week_bounds, week_branch
 
 
 def _money(x: float) -> str:
@@ -244,10 +246,28 @@ def cmd_validate(cfg: Config, ledger: Ledger, args) -> str:
     return "Ledger OK." if not problems else "Problems:\n" + "\n".join(f"- {p}" for p in problems)
 
 
+def cmd_week(cfg: Config, ledger: Ledger, args) -> str:
+    today = date.fromisoformat(args.date) if args.date else date.today()
+    monday, sunday = week_bounds(today)
+    report = cfg.root / "reports" / "daily" / f"{today.isoformat()}.md"
+    slow_as_of, slow = load_slow(args.slow or cfg.cache_dir / "slow-data.json")
+    missing = [s for s in _quote_symbols(cfg, ledger) if s not in slow]
+    stale = slow_cache_is_stale(slow_as_of, today, missing)
+    weekly = bool(cfg.profile.get("git", {}).get("weekly_branch", False))
+    lines = [
+        f"Week: {monday.isoformat()} (Mon) to {sunday.isoformat()} (Sun)",
+        f"Branch: {week_branch(today)}" + ("" if weekly else " (weekly_branch is off: commit to the current branch)"),
+        f"Daily report: reports/daily/{today.isoformat()}.md ({'exists - update it' if report.exists() else 'new'})",
+        f"Slow cache: {'STALE - refresh' if stale else 'fresh'} (as_of {slow_as_of or 'n/a'}"
+        + (f"; missing {', '.join(missing)}" if missing else "") + ")",
+    ]
+    return "\n".join(lines)
+
+
 COMMANDS = {
     "symbols": cmd_symbols, "table": cmd_table, "ranges": cmd_ranges, "portfolio": cmd_portfolio,
     "reconcile": cmd_reconcile, "realized": cmd_realized, "washsale": cmd_washsale,
-    "plan": cmd_plan, "validate": cmd_validate,
+    "plan": cmd_plan, "validate": cmd_validate, "week": cmd_week,
 }
 
 
