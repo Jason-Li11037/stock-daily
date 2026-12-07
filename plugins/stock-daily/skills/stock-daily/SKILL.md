@@ -32,7 +32,8 @@ Resolve it as: `$STOCK_LEDGER_DIR` → current working directory. It contains:
   `data_sources`, `[style].notes` (the investor's standing preferences — obey them),
   holding-style `[classification]`.
 - `config/rules.toml` — cash floor, cash-like ETFs, concentration limits, buy-range
-  multipliers, wash-sale window, mover threshold.
+  multipliers, wash-sale window, mover threshold, `[profit].count_interest` (whether cash /
+  money-market interest counts as realized profit).
 - `config/accounts.toml` — accounts, `last4`, `margin_buffer`, per-account `notes`.
 - `ledger/*.csv` — positions, cash, anchors, transactions, cash_flows, snapshots,
   external_realized.

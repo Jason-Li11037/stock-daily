@@ -103,6 +103,32 @@ def test_realized_summary(ctx):
     assert windowed.trades == pytest.approx(19.95) and windowed.external == 0
 
 
+def _add_interest(ledger_root, amount="1.25"):
+    with open(ledger_root / "ledger" / "cash_flows.csv", "a") as f:
+        f.write(f"2026-01-05,main,interest,{amount},broker,cash sweep\n")
+
+
+def test_realized_interest_only_when_enabled(ledger_root):
+    _add_interest(ledger_root)
+    led = load_ledger(load_config(ledger_root).ledger_dir)
+    off = realized_summary(led)
+    on = realized_summary(led, count_interest=True)
+    assert off.interest == 0 and off.total == pytest.approx(169.95)
+    assert on.interest == pytest.approx(1.25) and on.total == pytest.approx(171.20)
+    assert realized_summary(led, until=date(2026, 1, 4), count_interest=True).interest == 0
+
+
+def test_cli_realized_reads_count_interest_rule(ledger_root, capsys):
+    _add_interest(ledger_root)
+    assert main(["realized", "--ledger", str(ledger_root)]) == 0
+    assert "Interest" not in capsys.readouterr().out
+    rules = ledger_root / "config" / "rules.toml"
+    rules.write_text(rules.read_text().replace("count_interest = false", "count_interest = true"))
+    assert main(["realized", "--ledger", str(ledger_root)]) == 0
+    out = capsys.readouterr().out
+    assert "Interest (cash / money market): +$1.25" in out and "+$171.20" in out
+
+
 def test_wash_sale_windows(ctx):
     _, led, _ = ctx
     ws = open_windows(led, date(2026, 1, 5))

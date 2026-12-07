@@ -145,20 +145,24 @@ class RealizedSummary:
     external: float
     trades: float
     dividends: float
+    interest: float = 0.0  # 0 unless rules [profit].count_interest is on
 
     @property
     def broker_total(self) -> float:
-        return self.trades + self.dividends
+        return self.trades + self.dividends + self.interest
 
     @property
     def total(self) -> float:
-        return self.external + self.trades + self.dividends
+        return self.external + self.broker_total
 
 
-def realized_summary(ledger: Ledger, since: date | None = None, until: date | None = None) -> RealizedSummary:
-    """Realized profit = closed trades (net of fees) + dividends.
+def realized_summary(
+    ledger: Ledger, since: date | None = None, until: date | None = None, count_interest: bool = False
+) -> RealizedSummary:
+    """Realized profit = closed trades (net of fees) + dividends (+ interest if count_interest).
 
-    Interest is tracked in cash_flows but not counted as trading profit.
+    Interest (cash sweep, money market, broker cash interest) is always tracked in cash_flows;
+    it counts as profit only when rules [profit].count_interest is true.
     External (pre-migration brokers) is only included when no date window is given.
     """
 
@@ -167,8 +171,11 @@ def realized_summary(ledger: Ledger, since: date | None = None, until: date | No
 
     trades = sum(t.realized_pnl for t in ledger.transactions if t.side == "sell" and within(t.date))
     dividends = sum(f.amount for f in ledger.cash_flows if f.type == "dividend" and within(f.date))
+    interest = (
+        sum(f.amount for f in ledger.cash_flows if f.type == "interest" and within(f.date)) if count_interest else 0.0
+    )
     external = sum(e.realized_pnl for e in ledger.external) if since is None and until is None else 0.0
-    return RealizedSummary(round(external, 2), round(trades, 2), round(dividends, 2))
+    return RealizedSummary(round(external, 2), round(trades, 2), round(dividends, 2), round(interest, 2))
 
 
 # ------------------------------------------------ account cost reconcile

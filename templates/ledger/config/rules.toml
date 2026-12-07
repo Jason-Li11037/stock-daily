@@ -27,5 +27,8 @@ downtrend_lower_sma50_mult = 0.93     # downtrend lower = SMA50*0.93
 [wash_sale]
 window_days = 30
 
+[profit]
+count_interest = false                # true: cash / money-market / sweep interest counts as realized profit
+
 [movers]
 threshold_pct = 3.0

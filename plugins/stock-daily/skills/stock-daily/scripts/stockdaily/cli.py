@@ -169,8 +169,12 @@ def cmd_reconcile(cfg: Config, ledger: Ledger, args) -> str:
 def cmd_realized(cfg: Config, ledger: Ledger, args) -> str:
     since = date.fromisoformat(args.since) if args.since else None
     until = date.fromisoformat(args.until) if args.until else None
-    r = realized_summary(ledger, since, until)
-    lines = [f"Trades (net of fees): {_signed(r.trades)}", f"Dividends: {_signed(r.dividends)}", f"Broker subtotal: {_signed(r.broker_total)}"]
+    count_interest = bool(cfg.rules.get("profit", {}).get("count_interest", False))
+    r = realized_summary(ledger, since, until, count_interest)
+    lines = [f"Trades (net of fees): {_signed(r.trades)}", f"Dividends: {_signed(r.dividends)}"]
+    if count_interest:
+        lines.append(f"Interest (cash / money market): {_signed(r.interest)}")
+    lines.append(f"Broker subtotal: {_signed(r.broker_total)}")
     if since is None and until is None:
         lines += [f"External brokers (history): {_signed(r.external)}", f"**Total realized: {_signed(r.total)}**"]
     return "\n".join(lines)

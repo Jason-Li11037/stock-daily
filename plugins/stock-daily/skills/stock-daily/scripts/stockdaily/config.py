@@ -22,6 +22,7 @@ DEFAULT_RULES: dict[str, Any] = {
     },
     "wash_sale": {"window_days": 30},
     "movers": {"threshold_pct": 3.0},
+    "profit": {"count_interest": False},
 }
 
 

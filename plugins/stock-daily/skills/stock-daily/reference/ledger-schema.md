@@ -64,6 +64,8 @@ into the account, negative out of it.
 - **Account cost (actual)** = Σ positions.cost_basis + cash.stock_cash.
   `sd.py reconcile` prints both and the difference.
 - **Realized profit** = Σ sell realized_pnl + Σ dividends (+ external history for the
-  all-time total). Interest is not trading profit.
+  all-time total). Interest rows (cash sweep, money market, broker cash interest) are added
+  only when `rules.toml` has `[profit] count_interest = true`; they always count toward
+  account cost.
 - **Cash ratio** = Σ stock_cash / Σ (position market value + stock_cash). Cash-like ETFs
   are not cash.
