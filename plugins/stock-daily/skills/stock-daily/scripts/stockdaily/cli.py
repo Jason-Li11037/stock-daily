@@ -29,7 +29,7 @@ from .market import buy_range, load_quotes, load_slow, movers, slow_cache_is_sta
 from .plan import load_plan, simulate
 from .portfolio import PortfolioView, build_portfolio, check_limits, realized_summary, reconcile_cost
 from .washsale import open_windows
-from .weeks import week_bounds, week_branch
+from .weeks import week_bounds, week_branch, weekly_report_path
 
 
 def _money(x: float) -> str:
@@ -259,6 +259,7 @@ def cmd_week(cfg: Config, ledger: Ledger, args) -> str:
         f"Week: {monday.isoformat()} (Mon) to {sunday.isoformat()} (Sun)",
         f"Branch: {week_branch(today)}" + ("" if weekly else " (weekly_branch is off: commit to the current branch)"),
         f"Daily report: reports/daily/{today.isoformat()}.md ({'exists - update it' if report.exists() else 'new'})",
+        f"Weekly report: {weekly_report_path(today)}",
         f"Slow cache: {'STALE - refresh' if stale else 'fresh'} (as_of {slow_as_of or 'n/a'}"
         + (f"; missing {', '.join(missing)}" if missing else "") + ")",
     ]

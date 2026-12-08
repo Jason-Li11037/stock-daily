@@ -242,10 +242,10 @@ def test_table_flags_held_symbol_missing_from_slow_cache(ledger_root, capsys):
 
 
 @pytest.mark.parametrize("d, branch", [
-    (date(2026, 12, 7), "1207-1213"),   # Monday
-    (date(2026, 12, 13), "1207-1213"),  # Sunday
-    (date(2026, 12, 14), "1214-1220"),
-    (date(2026, 12, 30), "1228-0103"),  # crosses the year
+    (date(2026, 12, 7), "20261207-20261213"),   # Monday
+    (date(2026, 12, 13), "20261207-20261213"),  # Sunday
+    (date(2026, 12, 14), "20261214-20261220"),
+    (date(2026, 12, 30), "20261228-20270103"),  # crosses the year
 ])
 def test_week_branch(d, branch):
     assert week_branch(d) == branch
@@ -256,20 +256,21 @@ def test_week_branch(d, branch):
 def test_cli_week(ledger_root, capsys):
     assert main(["week", "--ledger", str(ledger_root), "--date", "2026-01-07"]) == 0
     out = capsys.readouterr().out
-    assert "Branch: 0105-0111 (weekly_branch is off" in out and "Daily report: reports/daily/2026-01-07.md (new)" in out
+    assert "Branch: 20260105-20260111 (weekly_branch is off" in out and "Daily report: reports/daily/2026-01-07.md (new)" in out
+    assert "Weekly report: reports/weekly/2026-01-05_to_2026-01-09.md" in out
     (ledger_root / "reports" / "daily" / "2026-01-07.md").write_text("x")
     prof = ledger_root / "config" / "profile.toml"
     prof.write_text(prof.read_text().replace("weekly_branch = false", "weekly_branch = true"))
     assert main(["week", "--ledger", str(ledger_root), "--date", "2026-01-07"]) == 0
     out = capsys.readouterr().out
-    assert "Branch: 0105-0111\n" in out and "(exists - update it)" in out and "Slow cache:" in out
+    assert "Branch: 20260105-20260111\n" in out and "(exists - update it)" in out and "Slow cache:" in out
 
 
 def test_cli_trades_defaults_to_this_week(ledger_root, capsys):
     # 2026-01-02 is in the week 2025-12-29 .. 2026-01-04 (crosses the year).
     assert main(["trades", "--ledger", str(ledger_root), "--date", "2026-01-02"]) == 0
     out = capsys.readouterr().out
-    assert "week 1229-0104" in out
+    assert "week 20251229-20260104" in out
     assert "| 2026-01-03 | main | CCC | sell | 10 | 90.00 | $900.00 | $0.10 | -$100.10 |" in out
     assert "| 2026-01-04 | small | BBB | sell | 2 | 110.00 | $220.00 | $0.05 | +$19.95 |" in out
     assert "2025-12-20" not in out  # last week's buy is not in this week

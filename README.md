@@ -99,7 +99,7 @@ Warnings:
 ## Weekly git workflow (optional)
 
 With `[git] weekly_branch = true` in `config/profile.toml`, every ledger commit of a
-Monday-Sunday week lands on a branch named after the week (`1207-1213`), and the week is
+Monday-Sunday week lands on a branch named after the week with years (`20261207-20261213`), and the week is
 merged back to `main` through a pull request whose body is the weekly summary. `sd.py week`
 prints the branch name, today's report path and whether the weekly slow-data cache is due.
 A second run on the same day updates that day's report instead of adding a new file.

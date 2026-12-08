@@ -219,6 +219,14 @@ tranches only"). Status: below support / in range / high, wait for pullback / no
 4. If shares or cash differ from the ledger, list them and suggest ④. This module never
    edits the ledger and gives no buy/sell advice.
 
+## Dates
+
+Every date written anywhere carries its year: report text and tables, risk-event tables,
+wash-sale windows, notes, ledger `note` fields, file names, branch names and commit
+messages. Write `YYYY-MM-DD`, with the weekday in parentheses when useful
+(`2026-12-09（周三）` / `2026-12-09 (Wed)`); ranges as `2026-12-01 to 2026-12-07`.
+Never write `12/9`, `12-09` or `1207` alone. Months take a year too (`Oct 2026`).
+
 ## Saving reports
 
 One file per day. After a full-flow run, save the answer to `reports/daily/YYYY-MM-DD.md`.
@@ -232,7 +240,7 @@ When the slow cache was refreshed, commit it separately: `cache: slow data <week
 Run `$SD week` at the start of a full flow, before anything is written. When
 `profile.toml` has `[git] weekly_branch = true`:
 
-1. `git fetch`. The target branch is the `Branch:` line (Monday-Sunday, `MMDD-MMDD`).
+1. `git fetch`. The target branch is the `Branch:` line (Monday-Sunday, `YYYYMMDD-YYYYMMDD`).
 2. Already on it: continue. It exists locally or on origin: check it out (pull with
    `--ff-only`). Otherwise create it from an up-to-date `main`. If last week's branch still
    has commits that are not on `main`, tell the user and offer to finish its PR first;
@@ -255,7 +263,8 @@ Three parts:
 
 Then this week's trades: paste `$SD trades` (Monday-Sunday table of trades and cash flows
 with the week's realized profit, same rules as `realized`) and the running total
-(`$SD realized`). Save to `reports/weekly/{Mon}_to_{Fri}.md` and commit.
+(`$SD realized`). Save to the `Weekly report:` path from `$SD week`
+(`reports/weekly/YYYY-MM-DD_to_YYYY-MM-DD.md`, Monday to Friday) and commit.
 
 Trades live only in the single append-only `ledger/transactions.csv`; never create
 per-week CSV copies. The weekly table is generated from it each time.
