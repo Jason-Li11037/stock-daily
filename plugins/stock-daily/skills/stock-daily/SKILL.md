@@ -119,8 +119,8 @@ and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
    Write the merged result back to `cache/slow-data.json` (`as_of` = today).
 2. **Quotes.** One batched quote call. Write `cache/quotes.json`:
    `{"as_of": "...", "quotes": {"SYM": {"price": ..., "prev_close": <adjusted>}}}`.
-3. **Output** `$SD table --quotes cache/quotes.json`: holdings first, watchlist next,
-   benchmark last; columns Symbol | Price | Day % | PE | Target | Upside | Ratings,
+3. **Output** `$SD table --quotes cache/quotes.json`: holdings first, then the watchlist
+   sorted by Day % from highest to lowest, benchmark last; keep that order in the report; columns Symbol | Price | Day % | PE | Target | Upside | Ratings,
    followed by the movers line (±`movers.threshold_pct`). No SMA columns in this table.
 
 ## ② Today's news

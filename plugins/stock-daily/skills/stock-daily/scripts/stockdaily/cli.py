@@ -58,6 +58,18 @@ def _ordered_symbols(cfg: Config, ledger: Ledger, quotes: dict) -> list[str]:
     return [s for s in order if s in quotes]
 
 
+def _table_symbols(cfg: Config, ledger: Ledger, quotes: dict) -> list[str]:
+    """Price-table order: holdings first, then the watchlist by day % (highest first),
+    benchmark last. Ties keep the watchlist order."""
+    order = _ordered_symbols(cfg, ledger, quotes)
+    held = {p.symbol for p in ledger.positions if p.shares}
+    bench = cfg.profile.get("benchmark", "")
+    top = [s for s in order if s in held and s != bench]
+    rest = [s for s in order if s not in held and s != bench]
+    rest.sort(key=lambda s: -quotes[s].day_pct)
+    return top + rest + ([bench] if bench in order else [])
+
+
 # ----------------------------------------------------------------- commands
 
 
@@ -82,7 +94,7 @@ def cmd_table(cfg: Config, ledger: Ledger, args) -> str:
     slow_as_of, slow = load_slow(args.slow or cfg.cache_dir / "slow-data.json")
     held = {p.symbol for p in ledger.positions if p.shares}
     rows = []
-    for sym in _ordered_symbols(cfg, ledger, quotes):
+    for sym in _table_symbols(cfg, ledger, quotes):
         q, s = quotes[sym], slow.get(sym)
         up = upside_pct(q, s)
         pe = f"{s.pe:.1f} ({s.pe_type})" if s and s.pe is not None else "-"

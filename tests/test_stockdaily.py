@@ -289,3 +289,22 @@ def test_cli_trades_explicit_window_and_empty(ledger_root, capsys):
     assert main(["trades", "--ledger", str(ledger_root), "--date", "2026-03-04"]) == 0
     out = capsys.readouterr().out
     assert "No trades." in out and "No cash flows." in out and "Realized in window: $0.00" in out
+
+
+def test_table_sorts_watchlist_by_day_pct(ledger_root, capsys, tmp_path):
+    q = tmp_path / "quotes.json"
+    q.write_text(json.dumps({"as_of": "2026-01-05T10:00:00-05:00", "quotes": {
+        "AAA": {"price": 104.0, "prev_close": 100.0},   # held
+        "TBIL": {"price": 50.10, "prev_close": 50.10},  # held
+        "NVDA": {"price": 99.0, "prev_close": 100.0},   # -1%
+        "MSFT": {"price": 105.0, "prev_close": 100.0},  # +5%
+        "XOM": {"price": 101.0, "prev_close": 100.0},   # +1%
+        "VOO": {"price": 110.0, "prev_close": 100.0},   # benchmark, +10%
+    }}))
+    assert main(["table", "--ledger", str(ledger_root), "--quotes", str(q)]) == 0
+    rows = [line.split("|")[1].strip() for line in capsys.readouterr().out.splitlines()
+            if line.startswith("| ") and not line.startswith("| Symbol")]
+    syms = [r.replace("**", "").replace(" (held)", "") for r in rows]
+    assert syms[:2] == ["AAA", "TBIL"]               # holdings first
+    assert syms[2:5] == ["MSFT", "XOM", "NVDA"]      # watchlist by day %, high to low
+    assert syms[-1] == "VOO"                         # benchmark last
