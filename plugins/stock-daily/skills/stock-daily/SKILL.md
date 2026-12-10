@@ -151,7 +151,7 @@ and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
    `cache/slow-data.json` under `"macro"` and refresh them only when an FOMC decision or a
    CPI release has happened since `macro.as_of` (or when `as_of` is before this week's
    Monday). Then label the **regime**, citing the numbers that decided it:
-   - **hawkish**: core CPI m/m ≥ 0.4%, or the 10-year ≥ 5.0%, or the dot plot adds hikes;
+   - **hawkish**: core CPI m/m ≥ 0.4%, or the 10-year ≥ 5.0%, or the median dot projects further hikes;
    - **dovish**: core CPI m/m ≤ 0.2% for the last two releases and the 2-year falling, or
      the FOMC signals a pause or cuts;
    - **base**: anything else.
