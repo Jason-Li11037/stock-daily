@@ -140,9 +140,25 @@ and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
 4. This week's risk events: CPI, PCE, FOMC, payrolls, and earnings for holdings and
    watchlist (from the slow cache). Search "economic calendar week of {date}" once a week.
    Only list confirmed dates.
-5. Stocks and sectors only. Politics only if the user asks or it directly explains a move.
-6. Output: 3–6 headlines, one line each: event → which symbols → bullish/bearish/neutral;
-   a risk-event table (Date | Event | Affected); a **Sources** list as [title](URL).
+5. **Macro dashboard.** Every full flow, one small table on where rates stand:
+   - Policy rate range, with the date and direction of the last FOMC decision and the
+     median dot-plot path for next year.
+   - 10-year and 2-year Treasury yields: fresh each run, from the market wrap opened in
+     step 2 (say which source and time).
+   - Latest CPI: month, headline y/y, core m/m and core y/y, against the consensus.
+   - Next CPI and next FOMC date (confirmed dates only).
+   Policy rate, dot plot, CPI and the next dates change rarely: keep them in
+   `cache/slow-data.json` under `"macro"` and refresh them only when an FOMC decision or a
+   CPI release has happened since `macro.as_of` (or when `as_of` is before this week's
+   Monday). Then label the **regime**, citing the numbers that decided it:
+   - **hawkish**: core CPI m/m ≥ 0.4%, or the 10-year ≥ 5.0%, or the dot plot adds hikes;
+   - **dovish**: core CPI m/m ≤ 0.2% for the last two releases and the 2-year falling, or
+     the FOMC signals a pause or cuts;
+   - **base**: anything else.
+6. Stocks and sectors only. Politics only if the user asks or it directly explains a move.
+7. Output: the macro dashboard (Item | Value | Note) with the regime line; 3–6 headlines,
+   one line each: event → which symbols → bullish/bearish/neutral; a risk-event table
+   (Date | Event | Affected); a **Sources** list as [title](URL).
 
 ## ③ Buy/sell analysis
 
@@ -152,6 +168,14 @@ Requires ① data and live broker cash.
 `rules.toml [buy_range]`): upper = min(SMA50×1.03, target×0.85) (ETFs: SMA50×1.03);
 lower = SMA200×0.97, or SMA50×0.93 when SMA50 < SMA200×0.98 (downtrend → "small
 tranches only"). Status: below support / in range / high, wait for pullback / no range.
+
+**Rates regime** (from the ② macro dashboard) sets the pace:
+- base: tranches as usual;
+- hawkish: slower tranches, keep more cash-like, names with PE > 40 small only;
+- dovish: later tranches may come earlier, after the next event gate.
+For names in range, compare the earnings yield (1/PE) with the 10-year yield in a Python
+snippet. Below the 10-year means the price leans on future growth, so say that in the
+valuation line.
 
 **Per symbol**
 - Holdings: one line each on fundamentals, valuation, technicals (cite SMA50/200),

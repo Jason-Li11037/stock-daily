@@ -3,7 +3,9 @@
 quotes.json   {"as_of": "...", "quotes": {"NVDA": {"price": 130.8, "prev_close": 138.81}}}
 slow-data.json {"as_of": "YYYY-MM-DD", "symbols": {"NVDA": {"sma50": .., "sma200": ..,
                 "target_mean": .., "ratings": {"buy": 54, "hold": 14, "sell": 2},
-                "pe": 14.9, "pe_type": "TTM" | "Forward", "next_earnings": "YYYY-MM-DD" | null}}}
+                "pe": 14.9, "pe_type": "TTM" | "Forward", "next_earnings": "YYYY-MM-DD" | null}},
+                "macro": {...}}   # optional; free-form notes for the skill's macro dashboard,
+                                  # not read by the CLI
 
 `prev_close` must be the split-adjusted previous close (Robinhood: adjusted_previous_close).
 """

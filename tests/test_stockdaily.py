@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "plugins" / "stock-daily" / "skills" / "stock-dail
 from stockdaily.cli import main  # noqa: E402
 from stockdaily.config import load_config  # noqa: E402
 from stockdaily.ledger import load_ledger  # noqa: E402
-from stockdaily.market import Quote, Slow, buy_range, load_quotes, slow_cache_is_stale  # noqa: E402
+from stockdaily.market import Quote, Slow, buy_range, load_quotes, load_slow, slow_cache_is_stale  # noqa: E402
 from stockdaily.plan import Order, simulate  # noqa: E402
 from stockdaily.portfolio import build_portfolio, check_limits, realized_summary, reconcile_cost  # noqa: E402
 from stockdaily.washsale import open_windows  # noqa: E402
@@ -83,6 +83,18 @@ def test_slow_cache_staleness():
     assert slow_cache_is_stale("2026-12-07", monday, ["NVDA"])
     assert slow_cache_is_stale("", monday, [])
 
+
+
+def test_load_slow_ignores_macro_block(tmp_path):
+    p = tmp_path / "slow-data.json"
+    p.write_text(json.dumps({
+        "as_of": "2026-12-07",
+        "symbols": {"msft": {"sma50": 516.74, "sma200": 447.12, "pe": 23.5}},
+        "macro": {"as_of": "2026-12-10", "policy_rate": "4.00-4.25", "regime": "base"},
+    }))
+    as_of, slow = load_slow(p)
+    assert as_of == "2026-12-07"
+    assert list(slow) == ["MSFT"] and slow["MSFT"].sma200 == 447.12
 
 # -------------------------------------------------------------- ledger
 

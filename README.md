@@ -32,7 +32,7 @@ and every position lives in a **private git ledger**.
 |---|---|---|
 | Light check | "good morning" | broker holdings vs ledger, diff list |
 | ① Market data | "pull data" | quote table (price, day %, PE, target, upside, ratings) + movers |
-| ② News | runs after ① | 3–6 dated headlines → affected symbols, risk-event calendar, sources |
+| ② News | runs after ① | macro dashboard (policy rate, yields, CPI, rates regime), 3–6 dated headlines → affected symbols, risk-event calendar, sources |
 | ③ Buy/sell analysis | "should I buy X" | ideal buy range per symbol, sized orders checked against the cash floor, concentration limits and wash-sale windows |
 | ④ Ledger update | "I bought…" | CSV ledger rows, cost reconciliation, realized profit, git commit |
 | ⑤ Holdings | "my P&L" | per-account cost / value / unrealized / today / weight |
