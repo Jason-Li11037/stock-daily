@@ -320,3 +320,46 @@ def test_table_sorts_watchlist_by_day_pct(ledger_root, capsys, tmp_path):
     assert syms[:2] == ["AAA", "TBIL"]               # holdings first
     assert syms[2:5] == ["MSFT", "XOM", "NVDA"]      # watchlist by day %, high to low
     assert syms[-1] == "VOO"                         # benchmark last
+
+
+# --- read-only broker guard hook (templates/ledger/.claude) ---
+
+GUARD = TEMPLATE / ".claude" / "hooks" / "broker-readonly.sh"
+ORDER_TOOLS = [
+    "mcp__abc-123__place_equity_order",
+    "mcp__abc-123__review_option_order",
+    "mcp__abc-123__cancel_crypto_order",
+    "mcp__abc-123__exercise_option",
+    "mcp__abc-123__decline_trade_approval",
+]
+READ_TOOLS = ["mcp__abc-123__get_portfolio", "mcp__abc-123__preview_scan", "Bash"]
+
+
+def _run_guard(tool):
+    import subprocess
+
+    out = subprocess.run(
+        ["bash", str(GUARD)], input=json.dumps({"tool_name": tool}), capture_output=True, text=True, check=True
+    ).stdout
+    return json.loads(out) if out.strip() else None
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq not installed")
+@pytest.mark.parametrize("tool", ORDER_TOOLS)
+def test_guard_denies_order_tools(tool):
+    assert _run_guard(tool)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq not installed")
+@pytest.mark.parametrize("tool", READ_TOOLS)
+def test_guard_allows_read_tools(tool):
+    assert _run_guard(tool) is None
+
+
+def test_guard_matcher_covers_order_tools():
+    import re
+
+    settings = json.loads((TEMPLATE / ".claude" / "settings.json").read_text())
+    matcher = settings["hooks"]["PreToolUse"][0]["matcher"]
+    assert all(re.fullmatch(matcher, t) for t in ORDER_TOOLS)
+    assert not any(re.fullmatch(matcher, t) for t in READ_TOOLS)

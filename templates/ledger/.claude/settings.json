@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*__(place_.*|review_.*|cancel_.*|exercise_.*|decline_trade_approval)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/broker-readonly.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

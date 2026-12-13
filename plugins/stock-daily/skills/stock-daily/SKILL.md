@@ -22,6 +22,28 @@ explicitly says "quotes only / no news".
 | holdings / cost vs price / my P&L | ⑤ |
 | weekly summary | weekly summary (end of file) |
 
+## Delegation: collector on a cheaper model
+
+The light check, module ① and module ② are data gathering. When the `Agent` tool and the
+plugin agent `stock-daily:collector` are available, hand them to it instead of running
+them here. The collector runs on Sonnet, so the raw tool output stays out of this context:
+
+1. Run `$SD week` and settle the git branch first (see "Git workflow").
+2. Call `Agent` with `subagent_type: "stock-daily:collector"`, in the foreground. The prompt
+   gives the ledger root (absolute path), the full `sd.py` path, today's date, and the
+   parts to run (for example "light check, ①, ②"). Add anything the user asked for, such
+   as "refresh" or an extra symbol.
+3. Read `cache/brief-YYYY-MM-DD.md`. Treat its numbers as this conversation's ① and ②
+   data, with live cash from its light check. Do not fetch the same data again. Re-run an
+   `sd.py` command here only when you need its output for ③ (for example `$SD plan`).
+4. Do ③, the report, saving and committing here, as below. Write the ① and ② sections of
+   the report from the brief, in `profile.language`.
+   If the slow cache was refreshed, commit it as usual.
+
+If the agent is not available or the brief is missing or incomplete, run the missing part
+here as described below and say so in one line. Module ④ (ledger updates) and the weekly
+summary always run in the main session.
+
 ## 0. Shared rules
 
 ### Where things live

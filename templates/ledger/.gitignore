@@ -1,3 +1,4 @@
 cache/quotes.json
 .DS_Store
 __pycache__/
+cache/brief-*.md

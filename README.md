@@ -23,7 +23,12 @@ and every position lives in a **private git ledger**.
 - **Auditable bookkeeping.** Account cost is reconciled against confirmed anchors
   (`anchor + realized + cash flows = positions + cash`), and every ledger change is a git commit.
 - **Read-only by design.** The skill may only call the broker's `get_*` tools; order entry
-  is forbidden in the instructions and left to the user.
+  is forbidden in the instructions and left to the user. The ledger template also ships a
+  `PreToolUse` hook that denies any `place_*` / `review_*` / `cancel_*` / `exercise_*` MCP call,
+  in the main session and in subagents.
+- **Two models.** A `collector` subagent on Sonnet gathers quotes, news and macro numbers
+  into a facts-only brief; the main session reads the brief and does the analysis. Raw tool
+  output never enters the main model's context.
 - **No installs.** The CLI is standard-library Python, so the skill runs anywhere Claude Code does.
 
 ## What it does
@@ -140,6 +145,7 @@ Ledger file formats: [`reference/ledger-schema.md`](plugins/stock-daily/skills/s
 ```
 .claude-plugin/marketplace.json        plugin marketplace entry
 plugins/stock-daily/
+  agents/collector.md                  Sonnet subagent: light check, quotes, news -> brief
   skills/stock-daily/SKILL.md          workflow the model follows (modules, hard rules)
   skills/stock-daily/scripts/sd.py     CLI entry point
   skills/stock-daily/scripts/stockdaily/
@@ -149,6 +155,7 @@ plugins/stock-daily/
     washsale.py    open wash-sale windows
     ledger.py      CSV ledger loader
 templates/ledger/                      fake example ledger (also the test fixture)
+  .claude/                             read-only broker guard hook for the ledger repo
 tests/                                 pytest suite
 ```
 
