@@ -30,8 +30,8 @@ them here. The collector runs on Sonnet, so the raw tool output stays out of thi
 
 1. Run `$SD week` and settle the git branch first (see "Git workflow").
 2. Call `Agent` with `subagent_type: "stock-daily:collector"`, in the foreground. The prompt
-   gives the ledger root (absolute path), the full `sd.py` path, today's date, and the
-   parts to run (for example "light check, ①, ②"). Add anything the user asked for, such
+   gives the ledger root (absolute path), the full `sd.py` path, the full path of this
+   `SKILL.md` (in this skill's base directory), today's date, and the parts to run (for example "light check, ①, ②"). Add anything the user asked for, such
    as "refresh" or an extra symbol.
 3. Read `cache/brief-YYYY-MM-DD.md`. Treat its numbers as this conversation's ① and ②
    data, with live cash from its light check. Do not fetch the same data again. Re-run an

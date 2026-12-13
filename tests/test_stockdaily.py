@@ -356,6 +356,30 @@ def test_guard_allows_read_tools(tool):
     assert _run_guard(tool) is None
 
 
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq not installed")
+@pytest.mark.parametrize("payload", ["", "not json", "{}"])
+def test_guard_fails_closed_on_bad_input(payload):
+    import subprocess
+
+    out = subprocess.run(["bash", str(GUARD)], input=payload, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_guard_fails_closed_without_jq(tmp_path):
+    import os
+    import subprocess
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for tool in ("cat",):
+        (bindir / tool).symlink_to(shutil.which(tool))
+    env = {**os.environ, "PATH": str(bindir)}
+    bash = shutil.which("bash")
+    r = subprocess.run([bash, str(GUARD)], input='{"tool_name": "mcp__x__place_equity_order"}',
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 2 and "read-only" in r.stderr
+
+
 def test_guard_matcher_covers_order_tools():
     import re
 

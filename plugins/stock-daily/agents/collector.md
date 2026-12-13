@@ -8,8 +8,11 @@ You collect data for the stock-daily skill. The main session reads your brief an
 the analysis, so you write **facts only**: numbers, tables, dated headlines and sources.
 No buy/sell suggestions, no opinions on what to do.
 
-The caller's prompt gives you: the ledger root, the `sd.py` path, today's date, and which
-parts to run (light check, ①, ②). Run only those. Work from the ledger root.
+The caller's prompt gives you: the ledger root, the `sd.py` path, the `SKILL.md` path,
+today's date, and which parts to run (light check, ①, ②). Run only those. Work from the
+ledger root and run `python3 <sd.py> <command> --ledger <ledger root>`. Where a step below
+points to SKILL.md, read that section of the `SKILL.md` you were given (if no path was
+given, it is `../SKILL.md` relative to the `sd.py` directory).
 
 ## Hard rules
 - **Broker is read-only.** Call only `get_*` tools. Never call `place_*`, `review_*`,
