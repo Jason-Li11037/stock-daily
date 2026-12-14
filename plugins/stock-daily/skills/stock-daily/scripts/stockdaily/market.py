@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
+
+from .weeks import week_bounds
 
 
 @dataclass
@@ -76,12 +78,12 @@ def load_slow(path: Path) -> tuple[str, dict[str, Slow]]:
     return str(data.get("as_of", "")), out
 
 
-def slow_cache_is_stale(as_of: str, today: date, missing: list[str]) -> bool:
-    """Stale if older than this week's Monday, absent, or missing symbols."""
+def slow_cache_is_stale(as_of: str, today: date, missing: list[str], week_start: str = "monday") -> bool:
+    """Stale if older than the first day of this week (Monday, or Sunday), absent, or missing symbols."""
     if not as_of or missing:
         return True
-    monday = today - timedelta(days=today.weekday())
-    return date.fromisoformat(as_of) < monday
+    start, _ = week_bounds(today, week_start)
+    return date.fromisoformat(as_of) < start
 
 
 # ---------------------------------------------------------------- buy range

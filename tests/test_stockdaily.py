@@ -16,7 +16,7 @@ from stockdaily.market import Quote, Slow, buy_range, load_quotes, load_slow, sl
 from stockdaily.plan import Order, simulate  # noqa: E402
 from stockdaily.portfolio import build_portfolio, check_limits, realized_summary, reconcile_cost  # noqa: E402
 from stockdaily.washsale import open_windows  # noqa: E402
-from stockdaily.weeks import week_bounds, week_branch  # noqa: E402
+from stockdaily.weeks import old_branches, parse_branch, prune_cutoff, trading_week, week_bounds, week_branch, weekly_report_path  # noqa: E402
 
 TEMPLATE = ROOT / "templates" / "ledger"
 
@@ -82,6 +82,13 @@ def test_slow_cache_staleness():
     assert slow_cache_is_stale("2026-12-04", monday, [])
     assert slow_cache_is_stale("2026-12-07", monday, ["NVDA"])
     assert slow_cache_is_stale("", monday, [])
+
+
+def test_slow_cache_staleness_sunday_weeks():
+    # Sunday-Saturday weeks: a Monday 2026-12-07 refresh is stale on Sunday 2026-12-13.
+    assert slow_cache_is_stale("2026-12-07", date(2026, 12, 13), [], "sunday")
+    assert not slow_cache_is_stale("2026-12-07", date(2026, 12, 13), [])
+    assert not slow_cache_is_stale("2026-12-13", date(2026, 12, 19), [], "sunday")
 
 
 
@@ -263,6 +270,96 @@ def test_week_branch(d, branch):
     assert week_branch(d) == branch
     monday, sunday = week_bounds(d)
     assert monday.weekday() == 0 and (sunday - monday).days == 6
+
+
+@pytest.mark.parametrize("d, branch", [
+    (date(2026, 12, 13), "20261213-20261219"),  # Sunday starts the week
+    (date(2026, 12, 12), "20261206-20261212"),  # Saturday ends the previous one
+    (date(2026, 12, 16), "20261213-20261219"),
+    (date(2026, 12, 30), "20261227-20270102"),  # crosses the year
+])
+def test_week_branch_sunday(d, branch):
+    assert week_branch(d, "sunday") == branch
+    start, end = week_bounds(d, "sunday")
+    assert start.weekday() == 6 and (end - start).days == 6
+
+
+def test_trading_week_and_report_path():
+    # Mon-Fri inside the week, whichever day the week starts on.
+    for ws in ("monday", "sunday"):
+        assert trading_week(date(2026, 12, 16), ws) == (date(2026, 12, 14), date(2026, 12, 18))
+    assert weekly_report_path(date(2026, 12, 13), "sunday") == "reports/weekly/2026-12-14_to_2026-12-18.md"
+    assert weekly_report_path(date(2026, 12, 19), "sunday") == "reports/weekly/2026-12-14_to_2026-12-18.md"
+    assert weekly_report_path(date(2026, 12, 13)) == "reports/weekly/2026-12-07_to_2026-12-11.md"
+
+
+def test_bad_week_start():
+    with pytest.raises(ValueError, match="week_start"):
+        week_bounds(date(2026, 12, 13), "friday")
+
+
+def test_parse_branch():
+    assert parse_branch("20261207-20261213") == (date(2026, 12, 7), date(2026, 12, 13))
+    for bad in ("main", "neo-test", "1207-1213", "20261332-20261340", "20261213-20261207", "HEAD"):
+        assert parse_branch(bad) is None
+
+
+def test_old_branches_keep_one_month():
+    names = ["main", "20261130-20261206", "20261207-20261213", "20261213-20261219",
+             "20261220-20261226", "20270103-20270109", "20270110-20270116"]
+    # Sunday 2027-01-10, keep 4 earlier weeks: branches that start before 2026-12-13 go.
+    today = date(2027, 1, 10)
+    assert prune_cutoff(today, "sunday", 4) == date(2026, 12, 13)
+    assert old_branches(names, today, "sunday", 4) == ["20261130-20261206", "20261207-20261213"]
+    # A week earlier, 20261207-20261213 is still inside the month.
+    assert old_branches(names, date(2027, 1, 9), "sunday", 4) == ["20261130-20261206"]
+    assert old_branches(names, today, "sunday", 0) == []
+
+
+def _git_init(root):
+    import subprocess
+    run = lambda *a: subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True)  # noqa: E731
+    run("init", "-q", "-b", "main")
+    run("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base")
+    return run
+
+
+def test_cli_week_sunday_start_and_old_branches(ledger_root, capsys):
+    run = _git_init(ledger_root)
+    run("branch", "20261130-20261206")  # merged into main (same commit)
+    run("checkout", "-q", "-b", "20261207-20261213")
+    run("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "unmerged")
+    run("checkout", "-q", "main")
+    run("branch", "20270103-20270109")
+    prof = ledger_root / "config" / "profile.toml"
+    prof.write_text(prof.read_text().replace("weekly_branch = false", "weekly_branch = true")
+                    .replace('week_start = "monday"', 'week_start = "sunday"').replace("keep_weeks = 0", "keep_weeks = 4"))
+    assert main(["week", "--ledger", str(ledger_root), "--date", "2027-01-10"]) == 0
+    out = capsys.readouterr().out
+    assert "Week: 2027-01-10 (Sun) to 2027-01-16 (Sat)" in out and "Branch: 20270110-20270116\n" in out
+    assert "Weekly report: reports/weekly/2027-01-11_to_2027-01-15.md" in out
+    assert "Old branches (keep this week + 4 earlier; started before 2026-12-13):" in out
+    assert "- 20261130-20261206 (local): merged into main - delete" in out
+    assert "- 20261207-20261213 (local): NOT merged into main - keep, tell the user" in out
+    assert "20270103-20270109" not in out
+
+
+def test_cli_week_no_prune_by_default(ledger_root, capsys):
+    prof = ledger_root / "config" / "profile.toml"
+    prof.write_text(prof.read_text().replace("weekly_branch = false", "weekly_branch = true"))
+    assert main(["week", "--ledger", str(ledger_root), "--date", "2027-01-10"]) == 0
+    out = capsys.readouterr().out
+    assert "Old branches" not in out and "Week: 2027-01-04 (Mon) to 2027-01-10 (Sun)" in out
+
+
+def test_cli_trades_sunday_week(ledger_root, capsys):
+    prof = ledger_root / "config" / "profile.toml"
+    prof.write_text(prof.read_text().replace('week_start = "monday"', 'week_start = "sunday"'))
+    # Sunday-Saturday week 2025-12-28 .. 2026-01-03: the 2026-01-04 (Sun) rows belong to the next week.
+    assert main(["trades", "--ledger", str(ledger_root), "--date", "2026-01-02"]) == 0
+    out = capsys.readouterr().out
+    assert "Trades 2025-12-28 (Sun) to 2026-01-03 (Sat), week 20251228-20260103" in out
+    assert "| 2026-01-03 | main | CCC | sell |" in out and "2026-01-04" not in out
 
 
 def test_cli_week(ledger_root, capsys):

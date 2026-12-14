@@ -130,8 +130,8 @@ and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
 ## ① Market data
 
 1. **Slow cache.** Read `cache/slow-data.json` (`$SD week` says whether it is stale). Refresh
-   at most once per Monday-Sunday week: when it is older than this
-   week's Monday, missing a symbol, or the user says "refresh" (only fetch missing
+   at most once per ledger week (Monday-Sunday, or Sunday-Saturday with
+   `[git] week_start = "sunday"`): when it is older than the week's first day, missing a symbol, or the user says "refresh" (only fetch missing
    symbols when that is the only problem):
    - analyst ratings for all symbols in one call → `target_mean`, buy/hold/sell;
    - SMA 50 and 200 (daily, latest; start 7 days back), ≤ 10 symbols per call;
@@ -171,8 +171,8 @@ and stock cash** with `ledger/positions.csv` and `ledger/cash.csv`
    - Next CPI and next FOMC date (confirmed dates only).
    Policy rate, dot plot, CPI and the next dates change rarely: keep them in
    `cache/slow-data.json` under `"macro"` and refresh them only when an FOMC decision or a
-   CPI release has happened since `macro.as_of` (or when `as_of` is before this week's
-   Monday). Then label the **regime**, citing the numbers that decided it:
+   CPI release has happened since `macro.as_of` (or when `as_of` is before the first day of
+   this week). Then label the **regime**, citing the numbers that decided it:
    - **hawkish**: core CPI m/m ≥ 0.4%, or the 10-year ≥ 5.0%, or the median dot projects further hikes;
    - **dovish**: core CPI m/m ≤ 0.2% for the last two releases and the 2-year falling, or
      the FOMC signals a pause or cuts;
@@ -286,7 +286,8 @@ When the slow cache was refreshed, commit it separately: `cache: slow data <week
 Run `$SD week` at the start of a full flow, before anything is written. When
 `profile.toml` has `[git] weekly_branch = true`:
 
-1. `git fetch`. The target branch is the `Branch:` line (Monday-Sunday, `YYYYMMDD-YYYYMMDD`).
+1. `git fetch`. The target branch is the `Branch:` line (`YYYYMMDD-YYYYMMDD`: Monday-Sunday by
+   default, Sunday-Saturday with `[git] week_start = "sunday"`, so the new branch opens on Sunday).
 2. Already on it: continue. It exists locally or on origin: check it out (pull with
    `--ff-only`). Otherwise create it from an up-to-date `main`. If last week's branch still
    has commits that are not on `main`, tell the user and offer to finish its PR first;
@@ -297,6 +298,11 @@ Run `$SD week` at the start of a full flow, before anything is written. When
    titled `Week <branch>`, with the weekly summary (including the `$SD trades` table) as its body. Merge only when the user
    says so, by fast-forward: `git checkout main && git merge --ff-only <branch> &&
    git push origin main` (no merge commit).
+5. Old branches: with `[git] keep_weeks = N`, `$SD week` lists week branches older than this
+   week plus N earlier ones (N = 4 keeps about a month). Delete each line marked
+   "merged into main - delete": `git branch -d <b>` and `git push origin --delete <b>` (only
+   where it lists local / origin); `-d` refuses unmerged work, never force it. For a line marked
+   "NOT merged", delete nothing and tell the user. Say which branches were deleted.
 
 With `weekly_branch = false`, commit to the current branch.
 
@@ -307,7 +313,7 @@ Three parts:
 2. News direction: the core storylines + one-line takeaway.
 3. Upcoming risk events in near / mid / far tiers with exact dates.
 
-Then this week's trades: paste `$SD trades` (Monday-Sunday table of trades and cash flows
+Then this week's trades: paste `$SD trades` (table of trades and cash flows for the ledger week
 with the week's realized profit, same rules as `realized`) and the running total
 (`$SD realized`). Save to the `Weekly report:` path from `$SD week`
 (`reports/weekly/YYYY-MM-DD_to_YYYY-MM-DD.md`, Monday to Friday) and commit.

@@ -10,7 +10,7 @@ paste results straight into its answer.
     python3 sd.py plan       --quotes q.json --plan p.json
     python3 sd.py validate                               # ledger sanity checks
     python3 sd.py symbols                                # symbols to quote today
-    python3 sd.py week       [--date D]                 # week branch, report path, slow-cache status
+    python3 sd.py week       [--date D]                 # week branch, report path, slow-cache status, old branches
     python3 sd.py trades     [--date D | --since D --until D]  # trade + cash-flow table (default: this week)
 
 Ledger root: --ledger > $STOCK_LEDGER_DIR > current directory.
@@ -19,6 +19,7 @@ Ledger root: --ledger > $STOCK_LEDGER_DIR > current directory.
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -29,7 +30,7 @@ from .market import buy_range, load_quotes, load_slow, movers, slow_cache_is_sta
 from .plan import load_plan, simulate
 from .portfolio import PortfolioView, build_portfolio, check_limits, realized_summary, reconcile_cost
 from .washsale import open_windows
-from .weeks import week_bounds, week_branch, weekly_report_path
+from .weeks import old_branches, prune_cutoff, week_bounds, week_branch, weekly_report_path
 
 
 def _money(x: float) -> str:
@@ -73,6 +74,51 @@ def _table_symbols(cfg: Config, ledger: Ledger, quotes: dict) -> list[str]:
 # ----------------------------------------------------------------- commands
 
 
+def _git_cfg(cfg: Config) -> dict:
+    return cfg.profile.get("git", {})
+
+
+def _week_start(cfg: Config) -> str:
+    """[git] week_start: "monday" (default) or "sunday"."""
+    return str(_git_cfg(cfg).get("week_start", "monday")).lower()
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _old_branch_lines(cfg: Config, today: date, week_start: str, keep: int) -> list[str]:
+    """Week branches past the kept window, each with whether it is fully merged into main."""
+    refs = _git(cfg.root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+    if refs is None or refs.returncode != 0:
+        return ["Old branches: n/a (not a git repository)"]
+    local, remote = set(), set()
+    for ref in refs.stdout.split():
+        if ref.startswith("refs/heads/"):
+            local.add(ref.removeprefix("refs/heads/"))
+        elif ref.startswith("refs/remotes/origin/"):
+            remote.add(ref.removeprefix("refs/remotes/origin/"))
+    main_ref = "refs/remotes/origin/main" if "main" in remote else "refs/heads/main" if "main" in local else None
+    cutoff = prune_cutoff(today, week_start, keep)
+    old = old_branches(sorted(local | remote), today, week_start, keep)
+    head = f"Old branches (keep this week + {keep} earlier; started before {cutoff.isoformat()}):"
+    if not old:
+        return [f"{head} none"]
+    lines = [head]
+    for name in old:
+        where = [w for w, s in (("local", local), ("origin", remote)) if name in s]
+        refs_ = [f"refs/heads/{name}"] * (name in local) + [f"refs/remotes/origin/{name}"] * (name in remote)
+        merged = main_ref is not None and all(
+            (r := _git(cfg.root, "merge-base", "--is-ancestor", ref, main_ref)) is not None and r.returncode == 0
+            for ref in refs_)
+        verdict = "merged into main - delete" if merged else "NOT merged into main - keep, tell the user"
+        lines.append(f"- {name} ({' + '.join(where)}): {verdict}")
+    return lines
+
+
 def _quote_symbols(cfg: Config, ledger: Ledger) -> list[str]:
     """Holdings + core symbols + watchlist + benchmark, de-duplicated."""
     held = [p.symbol for p in ledger.positions if p.shares]
@@ -108,7 +154,7 @@ def cmd_table(cfg: Config, ledger: Ledger, args) -> str:
            _table(["Symbol", "Price", "Day %", "PE", "Target", "Upside", "Buy/Hold/Sell"], rows), ""]
     out.append(f"Movers >= +/-{thr:g}%: " + (", ".join(f"{q.symbol} {q.day_pct:+.1f}%" for q in mv) or "none"))
     missing = [s for s in _quote_symbols(cfg, ledger) if s not in slow]
-    if slow_cache_is_stale(slow_as_of, date.today(), missing):
+    if slow_cache_is_stale(slow_as_of, date.today(), missing, _week_start(cfg)):
         out.append(f"\nSLOW CACHE STALE - refresh (missing: {', '.join(missing) or 'none'})")
     return "\n".join(out)
 
@@ -261,27 +307,31 @@ def cmd_validate(cfg: Config, ledger: Ledger, args) -> str:
 
 def cmd_week(cfg: Config, ledger: Ledger, args) -> str:
     today = date.fromisoformat(args.date) if args.date else date.today()
-    monday, sunday = week_bounds(today)
+    ws = _week_start(cfg)
+    start, end = week_bounds(today, ws)
     report = cfg.root / "reports" / "daily" / f"{today.isoformat()}.md"
     slow_as_of, slow = load_slow(args.slow or cfg.cache_dir / "slow-data.json")
     missing = [s for s in _quote_symbols(cfg, ledger) if s not in slow]
-    stale = slow_cache_is_stale(slow_as_of, today, missing)
-    weekly = bool(cfg.profile.get("git", {}).get("weekly_branch", False))
+    stale = slow_cache_is_stale(slow_as_of, today, missing, ws)
+    weekly = bool(_git_cfg(cfg).get("weekly_branch", False))
     lines = [
-        f"Week: {monday.isoformat()} (Mon) to {sunday.isoformat()} (Sun)",
-        f"Branch: {week_branch(today)}" + ("" if weekly else " (weekly_branch is off: commit to the current branch)"),
+        f"Week: {start.isoformat()} ({start:%a}) to {end.isoformat()} ({end:%a})",
+        f"Branch: {week_branch(today, ws)}" + ("" if weekly else " (weekly_branch is off: commit to the current branch)"),
         f"Daily report: reports/daily/{today.isoformat()}.md ({'exists - update it' if report.exists() else 'new'})",
-        f"Weekly report: {weekly_report_path(today)}",
+        f"Weekly report: {weekly_report_path(today, ws)}",
         f"Slow cache: {'STALE - refresh' if stale else 'fresh'} (as_of {slow_as_of or 'n/a'}"
         + (f"; missing {', '.join(missing)}" if missing else "") + ")",
     ]
+    keep = int(_git_cfg(cfg).get("keep_weeks", 0))
+    if weekly and keep > 0:
+        lines += _old_branch_lines(cfg, today, ws, keep)
     return "\n".join(lines)
 
 
 def cmd_trades(cfg: Config, ledger: Ledger, args) -> str:
     """Trades and cash flows in a date window, read from the single append-only ledger.
 
-    Default window: the Monday-Sunday week containing --date (or today). Used for the
+    Default window: the ledger week containing --date (or today), Mon-Sun or Sun-Sat. Used for the
     weekly summary and the weekly PR body; it never writes anything.
     """
     if args.since or args.until:
@@ -289,8 +339,9 @@ def cmd_trades(cfg: Config, ledger: Ledger, args) -> str:
         until = date.fromisoformat(args.until) if args.until else date.max
         title = f"Trades {args.since or 'start'} to {args.until or 'today'}"
     else:
-        since, until = week_bounds(date.fromisoformat(args.date) if args.date else date.today())
-        title = f"Trades {since.isoformat()} (Mon) to {until.isoformat()} (Sun), week {week_branch(since)}"
+        ws = _week_start(cfg)
+        since, until = week_bounds(date.fromisoformat(args.date) if args.date else date.today(), ws)
+        title = f"Trades {since.isoformat()} ({since:%a}) to {until.isoformat()} ({until:%a}), week {week_branch(since, ws)}"
     inside = lambda d: since <= d <= until  # noqa: E731
     txs = sorted((t for t in ledger.transactions if inside(t.date)), key=lambda t: t.date)
     flows = sorted((f for f in ledger.cash_flows if inside(f.date)), key=lambda f: f.date)

@@ -104,9 +104,12 @@ Warnings:
 ## Weekly git workflow (optional)
 
 With `[git] weekly_branch = true` in `config/profile.toml`, every ledger commit of a
-Monday-Sunday week lands on a branch named after the week with years (`20261207-20261213`), and the week is
-merged back to `main` through a pull request whose body is the weekly summary. `sd.py week`
-prints the branch name, today's report path and whether the weekly slow-data cache is due.
+week lands on a branch named after the week with years (`20261207-20261213`), and the week is
+merged back to `main` through a pull request whose body is the weekly summary. Weeks run
+Monday-Sunday, or Sunday-Saturday with `week_start = "sunday"` (the new branch opens on Sunday).
+`sd.py week` prints the branch name, today's report path and whether the weekly slow-data cache
+is due. With `keep_weeks = 4` it also lists week branches older than about a month and whether
+each is fully merged into `main`; merged ones can be deleted, unmerged ones are kept.
 A second run on the same day updates that day's report instead of adding a new file.
 
 Trades stay in one append-only `ledger/transactions.csv` (no per-week CSV files to merge).
