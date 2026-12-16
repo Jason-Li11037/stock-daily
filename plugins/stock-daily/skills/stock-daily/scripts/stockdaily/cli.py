@@ -12,6 +12,9 @@ paste results straight into its answer.
     python3 sd.py symbols                                # symbols to quote today
     python3 sd.py week       [--date D]                 # week branch, report path, slow-cache status, old branches
     python3 sd.py trades     [--date D | --since D --until D]  # trade + cash-flow table (default: this week)
+    python3 sd.py flows-symbols                          # ETFs + watchlist for the money-flow section
+    python3 sd.py flows-import --rh-bars h.json.. --rh-quotes q.json..  # write cache/flows.json
+    python3 sd.py flows      [--flows cache/flows.json] # money flow / sector rotation tables
 
 Ledger root: --ledger > $STOCK_LEDGER_DIR > current directory.
 """
@@ -19,12 +22,15 @@ Ledger root: --ledger > $STOCK_LEDGER_DIR > current directory.
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
 
 from .config import Config, load_config
+from .flows import (LABELS, Trend, build_from_robinhood, flow_direction, flow_symbols, flows_settings,
+                    load_flows, stock_group, trend)
 from .ledger import Ledger, load_ledger
 from .market import buy_range, load_quotes, load_slow, movers, slow_cache_is_stale, upside_pct
 from .plan import load_plan, simulate
@@ -374,10 +380,103 @@ def cmd_trades(cfg: Config, ledger: Ledger, args) -> str:
     return "\n".join(out)
 
 
+# ------------------------------------------------------------ money flow
+
+
+def _pct(x: float | None) -> str:
+    return f"{x:+.2f}%" if x is not None else "-"
+
+
+def _pp(x: float | None) -> str:
+    return f"{x:+.2f} pp" if x is not None else "-"
+
+
+def _flows_path(cfg: Config, args) -> Path:
+    return Path(args.flows) if args.flows else cfg.cache_dir / "flows.json"
+
+
+def _flow_watch_symbols(cfg: Config, ledger: Ledger) -> list[str]:
+    """Holdings + core + watchlist + benchmark, minus the flow ETFs and cash-like symbols."""
+    skip = set(flow_symbols(flows_settings(cfg.profile))) | set(cfg.rules["cash"].get("cash_like_symbols", []))
+    return [s for s in _quote_symbols(cfg, ledger) if s not in skip]
+
+
+def cmd_flows_symbols(cfg: Config, ledger: Ledger, args) -> str:
+    syms = flow_symbols(flows_settings(cfg.profile)) + _flow_watch_symbols(cfg, ledger)
+    batches = [syms[i : i + 20] for i in range(0, len(syms), 20)]
+    return "\n".join(",".join(b) for b in batches)
+
+
+def cmd_flows_import(cfg: Config, ledger: Ledger, args) -> str:
+    if not args.rh_bars or not args.rh_quotes:
+        raise SystemExit("flows-import needs --rh-bars and --rh-quotes")
+    load = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))  # noqa: E731
+    as_of = date.fromisoformat(args.date) if args.date else date.today()
+    data = build_from_robinhood([load(p) for p in args.rh_bars], [load(p) for p in args.rh_quotes], as_of)
+    out = _flows_path(cfg, args)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    wanted = flow_symbols(flows_settings(cfg.profile)) + _flow_watch_symbols(cfg, ledger)
+    missing = [s for s in wanted if s not in data["symbols"]]
+    return f"Wrote {out}: {len(data['symbols'])} symbols, as_of {as_of.isoformat()}; missing: {', '.join(missing) or 'none'}"
+
+
+def _trend_rows(trends: list[Trend], extra=None) -> list[list[str]]:
+    rows = []
+    for t in trends:
+        row = [t.symbol, LABELS.get(t.symbol, ""), _pct(t.r1), _pct(t.r4), _pct(t.r13), _pct(t.from_high), _pct(t.from_low)]
+        rows.append(row + ([extra(t)] if extra else []))
+    return rows
+
+
+def cmd_flows(cfg: Config, ledger: Ledger, args) -> str:
+    path = _flows_path(cfg, args)
+    if not path.exists():
+        return f"No {path}. Fetch weekly bars and quotes for `sd.py flows-symbols`, then run `sd.py flows-import`."
+    as_of, data = load_flows(path)
+    st = flows_settings(cfg.profile)
+    trends = {s: trend(s, e, as_of) for s, e in data.items()}
+    pick = lambda syms: [trends[s] for s in syms if s in trends]  # noqa: E731
+    head = ["Symbol", "Name", "1w", "4w", "13w", "From 13w high", "From 13w low"]
+    bench_sym = st["indexes"][0] if st["indexes"] else ""
+    bench = trends.get(bench_sym)
+    out = [f"Money flow as of {as_of.isoformat()} (weekly closes; 1w = this week, 4w ~ 1 month, 13w ~ 1 quarter; "
+           "high/low over the last 13 weeks)", ""]
+    out += ["#### Indexes and style", "", _table(head, _trend_rows(pick(st["indexes"]))), ""]
+    sectors = sorted(pick(st["sectors"]), key=lambda t: -(t.r13 if t.r13 is not None else -1e9))
+    out += [f"#### Sectors (by 13w; Flow = beat {bench_sym} over both 4w and 13w: in, lagged both: out)", "",
+            _table(head + ["Flow"], _trend_rows(sectors, lambda t: flow_direction(t, bench))), ""]
+    out += ["#### Havens, credit and oil", "", _table(head + ["Flow"], _trend_rows(pick(st["havens"]), lambda t: flow_direction(t, bench))), ""]
+    pair_rows = []
+    for a, b in st["pairs"]:
+        ta, tb = trends.get(a), trends.get(b)
+        if ta and tb:
+            diff = lambda x, y: x - y if x is not None and y is not None else None  # noqa: E731
+            pair_rows.append([f"{a} vs {b}", _pp(diff(ta.r1, tb.r1)), _pp(diff(ta.r4, tb.r4)), _pp(diff(ta.r13, tb.r13))])
+    if pair_rows:
+        out += ["#### Relative strength (first minus second, percentage points)", "",
+                _table(["Pair", "1w", "4w", "13w"], pair_rows), ""]
+    order = {"leading": 0, "rebounding": 1, "mixed": 2, "near lows": 3, "n/a": 4}
+    reb = float(st["rebound_pct"])
+    watch = sorted(pick(_flow_watch_symbols(cfg, ledger)),
+                   key=lambda t: (order[stock_group(t, reb)], -(t.r13 if t.r13 is not None else -1e9)))
+    if watch:
+        out += [f"#### Watchlist groups (leading: up over 4w and 13w; rebounding: down over 13w but >= {reb:g}% off the low; "
+                f"near lows: down over 4w and < {reb:g}% off the low)", "",
+                _table(["Symbol", "1w", "4w", "13w", "From 13w high", "From 13w low", "Group"],
+                       [r[:1] + r[2:] for r in _trend_rows(watch, lambda t: stock_group(t, reb))]), ""]
+    wanted = flow_symbols(st) + _flow_watch_symbols(cfg, ledger)
+    missing = [s for s in wanted if s not in trends]
+    short = [t.symbol for t in trends.values() if t.r13 is None]
+    out.append(f"Missing: {', '.join(missing) or 'none'}" + (f" | fewer than 13 weekly bars: {', '.join(short)}" if short else ""))
+    return "\n".join(out)
+
+
 COMMANDS = {
     "symbols": cmd_symbols, "table": cmd_table, "ranges": cmd_ranges, "portfolio": cmd_portfolio,
     "reconcile": cmd_reconcile, "realized": cmd_realized, "washsale": cmd_washsale,
     "plan": cmd_plan, "validate": cmd_validate, "week": cmd_week, "trades": cmd_trades,
+    "flows": cmd_flows, "flows-import": cmd_flows_import, "flows-symbols": cmd_flows_symbols,
 }
 
 
@@ -392,6 +491,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--date", help="evaluate as of YYYY-MM-DD (default today)")
     ap.add_argument("--since")
     ap.add_argument("--until")
+    ap.add_argument("--flows", help="money-flow JSON (default: <ledger>/cache/flows.json)")
+    ap.add_argument("--rh-bars", nargs="+", help="flows-import: raw Robinhood weekly historicals JSON files")
+    ap.add_argument("--rh-quotes", nargs="+", help="flows-import: raw Robinhood quotes JSON files")
     args = ap.parse_args(argv)
     if args.command in ("table", "ranges", "portfolio", "plan") and not args.quotes:
         ap.error(f"{args.command} needs --quotes")

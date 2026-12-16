@@ -484,3 +484,93 @@ def test_guard_matcher_covers_order_tools():
     matcher = settings["hooks"]["PreToolUse"][0]["matcher"]
     assert all(re.fullmatch(matcher, t) for t in ORDER_TOOLS)
     assert not any(re.fullmatch(matcher, t) for t in READ_TOOLS)
+
+
+# ------------------------------------------------------------- money flow
+
+from stockdaily.flows import build_from_robinhood, flow_direction, stock_group, trend  # noqa: E402
+
+
+def _weekly(closes, start=date(2026, 9, 14)):
+    """Weekly bars from a list of closes; high/low 1% around the close."""
+    from datetime import timedelta
+
+    return [{"start": (start + timedelta(weeks=i)).isoformat(), "close": c, "high": c * 1.01, "low": c * 0.99}
+            for i, c in enumerate(closes)]
+
+
+def test_trend_returns_and_partial_week_ignored():
+    bars = _weekly([100.0] * 9 + [80.0, 90.0, 95.0, 100.0])  # 13 completed weeks, last starts 2026-12-07
+    bars.append({"start": "2026-12-14", "close": 1.0, "high": 1.0, "low": 1.0})  # partial current week
+    t = trend("AAA", {"price": 110.0, "bars": bars}, date(2026, 12, 18))
+    assert t.r1 == pytest.approx(10.0)            # vs 2026-12-07 week close 100
+    assert t.r4 == pytest.approx(37.5)            # vs 80
+    assert t.r13 == pytest.approx(10.0)           # vs the first bar, 100
+    assert t.from_high == pytest.approx(0.0)      # price is the new high
+    assert t.from_low == pytest.approx((110 / 79.2 - 1) * 100)
+    short = trend("BBB", {"price": 10.0, "bars": _weekly([9.0, 10.0])}, date(2026, 12, 18))
+    assert short.r1 is not None and short.r4 is None and short.r13 is None
+
+
+def test_flow_direction_and_stock_groups():
+    as_of = date(2026, 12, 18)
+    bench = trend("SPY", {"price": 100.0, "bars": _weekly([100.0] * 13)}, as_of)       # flat
+    up = trend("UP", {"price": 110.0, "bars": _weekly([100.0] * 13)}, as_of)           # +10 / +10
+    down = trend("DN", {"price": 90.0, "bars": _weekly([100.0] * 13)}, as_of)          # -10 / -10
+    mixed = trend("MX", {"price": 100.0, "bars": _weekly([120.0] + [90.0] * 12)}, as_of)  # 4w +11, 13w -17
+    assert [flow_direction(t, bench) for t in (up, down, mixed)] == ["in", "out", "mixed"]
+    assert stock_group(up, 10) == "leading"
+    assert stock_group(mixed, 10) == "rebounding"     # 13w down, >= 10% off the low
+    assert stock_group(down, 10) == "near lows"
+    assert flow_direction(trend("X", {"price": 1.0, "bars": []}, as_of), bench) == "n/a"
+
+
+def _rh_hist(symbols):
+    return {"data": {"results": [
+        {"symbol": s, "bars": [{"begins_at": b["start"] + "T00:00:00Z", "close_price": str(b["close"]),
+                                "high_price": str(b["high"]), "low_price": str(b["low"])} for b in _weekly([100.0] * 13)]}
+        for s in symbols]}}
+
+
+def _rh_quote(sym, reg, ext, close=None, close_date="2026-12-18"):
+    r = {"symbol": sym, "quote": {"last_trade_price": str(reg), "venue_last_trade_time": "2026-12-18T20:59:59.988644048Z",
+                                  "last_non_reg_trade_price": str(ext), "venue_last_non_reg_trade_time": "2026-12-19T00:30:00.5Z"}}
+    if close is not None:
+        r["close"] = {"date": close_date, "price": str(close)}
+    return r
+
+
+def test_build_from_robinhood_prefers_close_then_newer_trade():
+    quotes = {"data": {"results": [_rh_quote("AAA", 101, 103, close=101.5), _rh_quote("BBB", 50, 51),
+                                    _rh_quote("CCC", 20, 21, close=19, close_date="2026-12-17")]}}
+    data = build_from_robinhood([_rh_hist(["AAA", "BBB", "CCC", "ZZZ"])], [quotes], date(2026, 12, 18))
+    syms = data["symbols"]
+    assert syms["AAA"]["price"] == 101.5          # official close of as_of
+    assert syms["BBB"]["price"] == 51.0           # extended-hours trade is newer
+    assert syms["CCC"]["price"] == 21.0           # stale close ignored
+    assert "ZZZ" not in syms                      # no quote, no row
+    assert syms["AAA"]["bars"][0] == {"start": "2026-09-14", "close": 100.0, "high": 101.0, "low": 99.0}
+
+
+def test_cli_flows_import_and_tables(ledger_root, tmp_path, capsys):
+    from stockdaily.flows import DEFAULT_FLOWS, flow_symbols
+
+    assert main(["flows", "--ledger", str(ledger_root)]) == 0
+    assert "flows-import" in capsys.readouterr().out          # no file yet: tells how to build it
+    main(["flows-symbols", "--ledger", str(ledger_root)])
+    listed = capsys.readouterr().out.replace("\n", ",").split(",")
+    assert listed[:5] == DEFAULT_FLOWS["indexes"] and "NVDA" in listed
+    syms = flow_symbols(DEFAULT_FLOWS) + ["NVDA", "AMZN"]
+    hist, quotes = tmp_path / "h.json", tmp_path / "q.json"
+    hist.write_text(json.dumps(_rh_hist(syms)))
+    quotes.write_text(json.dumps({"data": {"results": [_rh_quote(s, 100, 100, close=105) for s in syms]}}))
+    assert main(["flows-import", "--ledger", str(ledger_root), "--rh-bars", str(hist), "--rh-quotes", str(quotes),
+                 "--date", "2026-12-18"]) == 0
+    assert (ledger_root / "cache" / "flows.json").exists()
+    capsys.readouterr()
+    assert main(["flows", "--ledger", str(ledger_root)]) == 0
+    out = capsys.readouterr().out
+    assert "#### Sectors" in out and "#### Relative strength" in out and "#### Watchlist groups" in out
+    assert "| SPY | S&P 500 | +5.00% | +5.00% | +5.00% |" in out
+    assert "| NVDA | +5.00% |" in out
+    assert "GOOGL" in out.splitlines()[-1] and "NVDA" not in out.splitlines()[-1]

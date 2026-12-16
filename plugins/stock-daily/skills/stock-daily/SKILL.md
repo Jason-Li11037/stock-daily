@@ -42,7 +42,8 @@ them here. The collector runs on Sonnet, so the raw tool output stays out of thi
 
 If the agent is not available or the brief is missing or incomplete, run the missing part
 here as described below and say so in one line. Module ④ (ledger updates) and the weekly
-summary always run in the main session.
+summary always run in the main session; for the weekly summary the collector may gather the
+money-flow data first (parts "flows", brief `cache/brief-YYYY-MM-DD-weekly.md`).
 
 ## 0. Shared rules
 
@@ -60,6 +61,7 @@ Resolve it as: `$STOCK_LEDGER_DIR` → current working directory. It contains:
 - `ledger/*.csv` — positions, cash, anchors, transactions, cash_flows, snapshots,
   external_realized.
 - `cache/slow-data.json` — weekly slow data. `cache/quotes.json` — today's quotes.
+  `cache/flows.json` — weekly money-flow bars (git-ignored).
 - `notes/` — free-text context (open items, funding, history). Read `notes/todo.md`.
 - `reports/daily/`, `reports/weekly/` — saved reports.
 
@@ -79,6 +81,7 @@ $SD plan      --quotes cache/quotes.json --plan /tmp/plan.json
 $SD reconcile | $SD realized [--since D --until D] | $SD washsale [--symbol X] | $SD validate
 $SD week                         # this week's branch name, today's report path, slow-cache status
 $SD trades [--date D | --since D --until D]  # trades + cash flows table (default: this week)
+$SD flows-symbols | $SD flows-import --rh-bars F.. --rh-quotes F.. | $SD flows  # weekly money flow
 ```
 
 For anything the CLI does not cover, write a short Python snippet. Never mental math.
@@ -308,11 +311,38 @@ With `weekly_branch = false`, commit to the current branch.
 
 ## Weekly summary (user asks, or after Friday close)
 
-Three parts:
+Four parts:
 1. Tech and energy trend: 5-day closing table (daily historicals) + sector narrative.
-2. News direction: the core storylines + one-line takeaway.
-3. Upcoming risk events in near / mid / far tiers with exact dates.
+2. **Money flow and rotation** (see below): where money moved this week, this month and
+   this quarter.
+3. News direction: the core storylines + one-line takeaway.
+4. Upcoming risk events in near / mid / far tiers with exact dates.
 
+### Money flow and rotation
+Data (the collector can do steps 1–3 with the part "flows"):
+1. `$SD flows-symbols` lists the flow ETFs (`profile.toml [flows]`, defaults: index and style,
+   the 11 sectors plus semiconductors and software, long Treasuries, high yield, gold, oil)
+   followed by the watchlist. Fetch **weekly** bars (`interval: "week"`, start 16 weeks back)
+   for all of them in one historicals call (up to 75 symbols), and quotes in batches of ≤ 20.
+   Save the raw results to files.
+2. `$SD flows-import --rh-bars <files> --rh-quotes <files> --date <as_of>` writes
+   `cache/flows.json` (git-ignored). Prices are the official close of `as_of` when the quote
+   has it. With another data source, write `cache/flows.json` in the shape `flows.py` documents.
+3. `$SD flows` prints the tables: indexes and style, sectors sorted by 13-week return with a
+   Flow column (in / out / mixed against the first index), havens and credit, relative-strength
+   pairs and the watchlist grouped as leading / rebounding / mixed / near lows. Paste them.
+4. Fund-flow news, in one turn: "fund flows week ended {date} LSEG Lipper" (extended),
+   "money market fund assets ICI {Month YYYY}", and "sector rotation stocks {Month D, YYYY}"
+   (extended). Keep only figures with a stated week-ending date; say which week each covers.
+   Skip any survey or report you cannot date to the current month.
+
+Write-up: the tables (sectors and watchlist groups at least), a short flow-data table
+(Date | Data | Source), then 3–5 lines: where money is going and leaving, whether the moves
+are broad (equal weight vs cap weight, credit spreads) or a few large names, rotation inside
+themes (for example AI chips vs memory vs software), and what it means for the plan under the
+current rate regime. Label it analysis; the tables are facts, the takeaway is interpretation.
+
+### Trades and saving
 Then this week's trades: paste `$SD trades` (table of trades and cash flows for the ledger week
 with the week's realized profit, same rules as `realized`) and the running total
 (`$SD realized`). Save to the `Weekly report:` path from `$SD week`

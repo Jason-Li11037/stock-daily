@@ -40,3 +40,12 @@ week_start = "monday"
 # Keep this week's branch plus this many earlier ones; `sd.py week` lists older week branches
 # and whether each is merged into main. 0 = never list them.
 keep_weeks = 0
+
+[flows]
+# Money flow and rotation in the weekly summary (`sd.py flows`). All keys optional; these are the
+# defaults. Flow direction is measured against the first index.
+# indexes = ["SPY", "QQQ", "RSP", "IWM", "DIA"]
+# sectors = ["XLK", "SMH", "IGV", "XLC", "XLY", "XLP", "XLV", "XLF", "XLI", "XLE", "XLU", "XLB", "XLRE"]
+# havens = ["TLT", "HYG", "GLD", "USO"]
+# pairs = [["RSP", "SPY"], ["IWM", "SPY"], ["XLV", "XLK"], ["XLU", "XLK"], ["XLP", "XLY"], ["SMH", "SPY"], ["HYG", "TLT"]]
+# rebound_pct = 10   # watchlist "rebounding": down over 13 weeks but at least this % off the 13-week low

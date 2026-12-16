@@ -41,7 +41,7 @@ and every position lives in a **private git ledger**.
 | ③ Buy/sell analysis | "should I buy X" | ideal buy range per symbol, sized orders checked against the cash floor, concentration limits and wash-sale windows |
 | ④ Ledger update | "I bought…" | CSV ledger rows, cost reconciliation, realized profit, git commit |
 | ⑤ Holdings | "my P&L" | per-account cost / value / unrealized / today / weight |
-| Weekly summary | "weekly summary" | 5-day trend, news direction, upcoming risks, weekly realized P&L |
+| Weekly summary | "weekly summary" | 5-day trend, money flow and sector rotation, news direction, upcoming risks, weekly realized P&L |
 
 Chinese triggers (早上好, 拉数据, 我买了…) work too; the reply language is set per ledger.
 
