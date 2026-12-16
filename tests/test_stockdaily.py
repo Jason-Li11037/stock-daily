@@ -173,6 +173,16 @@ def test_cash_floor_breach(ctx):
     assert [b.rule for b in breaches] == ["cash_floor"]
 
 
+def test_cash_floor_can_count_cash_like(ctx):
+    cfg, led, quotes = ctx
+    cfg.rules["cash"]["min_cash_ratio"] = 0.5
+    cfg.rules["cash"]["floor_counts_cash_like"] = True
+    pf = build_portfolio(cfg, led, quotes)
+    assert pf.floor_cash == pytest.approx(pf.total_cash + 5010.00)
+    assert pf.cash_ratio() == pytest.approx(pf.floor_cash / pf.total_value)
+    assert check_limits(cfg, pf) == []
+
+
 def test_plan_simulation_and_wash_warning(ctx):
     cfg, led, quotes = ctx
     orders = [Order("main", "TBIL", "sell", 20, 50.10), Order("main", "CCC", "buy", 5, 95)]

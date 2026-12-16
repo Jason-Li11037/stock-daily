@@ -68,4 +68,5 @@ into the account, negative out of it.
   only when `rules.toml` has `[profit] count_interest = true`; they always count toward
   account cost.
 - **Cash ratio** = Σ stock_cash / Σ (position market value + stock_cash). Cash-like ETFs
-  are not cash.
+  are not cash, unless `rules.toml` has `[cash] floor_counts_cash_like = true`: then their
+  market value is added to the numerator.

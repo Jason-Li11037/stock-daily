@@ -11,7 +11,7 @@ from typing import Any
 ENV_VAR = "STOCK_LEDGER_DIR"
 
 DEFAULT_RULES: dict[str, Any] = {
-    "cash": {"min_cash_ratio": 0.10, "cash_like_symbols": []},
+    "cash": {"min_cash_ratio": 0.10, "cash_like_symbols": [], "floor_counts_cash_like": False},
     "concentration": {"max_single": 0.15, "groups": []},
     "buy_range": {
         "upper_sma50_mult": 1.03,

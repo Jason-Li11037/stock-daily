@@ -215,7 +215,9 @@ valuation line.
 - Write the plan to `/tmp/plan.json` and run `$SD plan`. Report cash after per account
   and the combined cash ratio. **Never suggest anything that breaks the cash floor.**
   Cash-like ETFs (`rules.cash.cash_like_symbols`) are the safety cushion and the first
-  source of funds for buys.
+  source of funds for buys. With `rules.cash.floor_counts_cash_like = true` the floor
+  counts cash plus these ETFs (the `plan` and `portfolio` lines say which); buys still
+  need real cash, so selling cash-like ETFs comes first when stock cash runs short.
 - No leverage: `margin_buffer` inside buying power is not cash.
 - Sells/trims: show bull and bear cases side by side; the user decides. Follow
   `profile.style.notes` (e.g. do not push selling on technicals alone).

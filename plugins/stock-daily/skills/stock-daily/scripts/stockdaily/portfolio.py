@@ -65,6 +65,7 @@ class AccountView:
 class PortfolioView:
     accounts: list[AccountView]
     cash_like_symbols: list[str] = field(default_factory=list)
+    floor_counts_cash_like: bool = False
 
     @property
     def total_value(self) -> float:
@@ -80,8 +81,13 @@ class PortfolioView:
             p.market_value for a in self.accounts for p in a.positions if p.symbol in self.cash_like_symbols
         )
 
+    @property
+    def floor_cash(self) -> float:
+        """Cash measured against the floor: stock cash, plus cash-like ETFs when the rules say so."""
+        return self.total_cash + (self.cash_like_value if self.floor_counts_cash_like else 0.0)
+
     def cash_ratio(self) -> float:
-        return self.total_cash / self.total_value if self.total_value else 0.0
+        return self.floor_cash / self.total_value if self.total_value else 0.0
 
     def symbol_value(self, symbol: str) -> float:
         return sum(p.market_value for a in self.accounts for p in a.positions if p.symbol == symbol)
@@ -101,7 +107,12 @@ def build_portfolio(cfg: Config, ledger: Ledger, quotes: dict[str, Quote]) -> Po
             )
         views.sort(key=lambda v: v.market_value, reverse=True)
         accounts.append(AccountView(acct.id, views, ledger.cash_for(acct.id)))
-    return PortfolioView(accounts, list(cfg.rules["cash"].get("cash_like_symbols", [])))
+    cash_rules = cfg.rules["cash"]
+    return PortfolioView(
+        accounts,
+        list(cash_rules.get("cash_like_symbols", [])),
+        bool(cash_rules.get("floor_counts_cash_like", False)),
+    )
 
 
 # ------------------------------------------------------------ risk checks
@@ -121,7 +132,7 @@ def check_limits(cfg: Config, pf: PortfolioView) -> list[Breach]:
         return out
     floor = rules["cash"]["min_cash_ratio"]
     if pf.cash_ratio() < floor:
-        need = floor * total - pf.total_cash
+        need = floor * total - pf.floor_cash
         out.append(Breach("cash_floor", f"cash {pf.cash_ratio():.2%} < {floor:.0%}; need ${need:,.2f} more"))
     cash_like = set(pf.cash_like_symbols)
     symbols = {p.symbol for a in pf.accounts for p in a.positions} - cash_like

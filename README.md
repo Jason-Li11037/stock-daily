@@ -97,7 +97,8 @@ Warnings:
 - **Ideal buy range**: upper = min(SMA50 × 1.03, analyst target × 0.85); lower = SMA200 × 0.97.
   In a downtrend (SMA50 < SMA200 × 0.98) the lower bound becomes SMA50 × 0.93 and
   buying is limited to small tranches.
-- **Cash floor**: pure cash ≥ 10% of total value. T-bill ETFs are a cushion, not cash.
+- **Cash floor**: pure cash ≥ 10% of total value. T-bill ETFs are a cushion, not cash, unless
+  `floor_counts_cash_like = true` makes the floor count them.
 - **Concentration**: ≤ 15% per name; configurable group caps (e.g. AI chips ≤ 18%).
 - **Wash sale**: 30-day windows across all accounts, checked before every suggestion.
 

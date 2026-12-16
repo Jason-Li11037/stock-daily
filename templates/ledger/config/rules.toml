@@ -1,8 +1,9 @@
 # Risk rules. Every number here is enforced by scripts/sd.py.
 
 [cash]
-min_cash_ratio = 0.10                 # pure cash / total market value, hard floor
-cash_like_symbols = ["USFR", "SGOV", "TBIL"]  # T-bill ETFs: safety cushion, sold first to fund buys, NOT counted as cash
+min_cash_ratio = 0.10                 # cash / total market value, hard floor
+cash_like_symbols = ["USFR", "SGOV", "TBIL"]  # T-bill ETFs: safety cushion, sold first to fund buys
+floor_counts_cash_like = false        # true: the floor counts cash + cash-like ETFs; false: pure cash only
 
 [concentration]
 max_single = 0.15                     # any one symbol / total market value

@@ -210,10 +210,14 @@ def _portfolio_md(cfg: Config, pf: PortfolioView) -> str:
     floor = cfg.rules["cash"]["min_cash_ratio"]
     out.append(
         f"**All accounts:** cost {_money(total_cost)} | value {_money(pf.total_value)} | unrealized {_signed(unreal)} | "
-        f"today {_signed(today)} | cash {_money(pf.total_cash)} = {pf.cash_ratio():.2%} of value (floor {floor:.0%}) | "
-        f"cash-like ETFs {_money(pf.cash_like_value)}"
+        f"today {_signed(today)} | cash {_money(pf.total_cash)} | cash-like ETFs {_money(pf.cash_like_value)} | "
+        f"{_floor_label(pf)} = {pf.cash_ratio():.2%} of value (floor {floor:.0%})"
     )
     return "\n".join(out)
+
+
+def _floor_label(pf: PortfolioView) -> str:
+    return "cash + cash-like" if pf.floor_counts_cash_like else "cash"
 
 
 def cmd_portfolio(cfg: Config, ledger: Ledger, args) -> str:
@@ -267,7 +271,7 @@ def cmd_plan(cfg: Config, ledger: Ledger, args) -> str:
     out = [
         _table(["Account", "Cash before", "Cash after"], rows),
         "",
-        f"Cash ratio: {res.before.cash_ratio():.2%} -> {res.after.cash_ratio():.2%} (floor {floor:.0%})",
+        f"Cash ratio ({_floor_label(res.before)}): {res.before.cash_ratio():.2%} -> {res.after.cash_ratio():.2%} (floor {floor:.0%})",
         "",
         "Breaches after plan:" if res.breaches_after else "No limit breaches after plan.",
     ]
